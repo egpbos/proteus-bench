@@ -19,7 +19,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ITEM = 'number title body url author{login} updatedAt'
-PR_FIELDS = f'{ITEM} isDraft headRefName headRefOid files(first:100){{nodes{{path}}}}'
+PR_FIELDS = (
+    f'{ITEM} isDraft headRefName headRefOid changedFiles files(first:100){{nodes{{path}}}}'
+)
 LIST = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
  %s(%s,first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{%s}}}}"""
 NEWEST_MERGED = 'states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}'
@@ -28,6 +30,7 @@ SUBJECT = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner
  ... on PullRequest{%s state mergedAt closingIssuesReferences(first:20){nodes{number}}
  commits(first:100){nodes{commit{message}}}}}}}""" % (ITEM, PR_FIELDS)  # noqa: UP031
 DEF = re.compile(r'^\s*(?:async\s+)?(?:def|class)\s+(\w+)')
+TOP_LEVEL = re.compile(r'^[^\s#]')
 CONFIG_FIELD = re.compile(r'^[+-]\s*(\w+)\s*:\s*[\w\[]')
 REF = re.compile(
     r'(?:github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/|([\w.-]+/[\w.-]+)#|(?<![\w/])#)(\d+)'
@@ -104,11 +107,22 @@ def diff_terms(repo, number, sha, cache):
         elif line.startswith('@@'):
             enclosing = (m := DEF.match(line.split('@@')[-1])) and m[1]
         elif line and line[0] in ' +-':
-            enclosing = (m := DEF.match(line[1:])) and m[1] or enclosing
+            if m := DEF.match(line[1:]):
+                enclosing = m[1]
+            elif TOP_LEVEL.match(line[1:]):
+                enclosing = None
             field = '/config/' in current and CONFIG_FIELD.match(line)
             if line[0] != ' ' and (name := field and field[1] or enclosing):
                 terms.add(f'{current}::{name}')
     return {t for t in terms if not t.split('::')[1].startswith('test_')}
+
+
+def pr_files(repo, pr):
+    """Paths a PR changes; past the 100 that the GraphQL query returns, from the REST API."""
+    if pr['changedFiles'] <= len(pr['files']['nodes']):
+        return [f['path'] for f in pr['files']['nodes']]
+    url = f'repos/{repo}/pulls/{pr["number"]}/files?per_page=100'
+    return gh('api', '--paginate', url, '--jq', '.[].filename').splitlines()
 
 
 def refs(text, repo):
@@ -137,7 +151,7 @@ def subject_terms(repo, number, cache):
         files = set(PATH.findall(text))
         names = set(re.findall(r'`([A-Za-z_][\w.]*)(?:\(\))?`', text)) - files
         return subj, files, set(), names, refs(text, repo)
-    files = {f['path'] for f in subj['files']['nodes']}
+    files = set(pr_files(repo, subj))
     defs = diff_terms(repo, number, subj['headRefOid'], cache)
     text += '\n'.join(
         ['', subj['headRefName'], *(c['commit']['message'] for c in subj['commits']['nodes'])]
@@ -161,7 +175,7 @@ def why_related(item, args, subject):
     if (args.repo, args.number) in refs(body, item['repo']):
         why['links_to_subject'] = True
     if own_repo and item['kind'] == 'PR':
-        theirs = [f['path'] for f in item['files']['nodes']]
+        theirs = pr_files(item['repo'], item)
         if shared := sorted(
             f for f in theirs if any(f == p or f.endswith(f'/{p}') for p in files)
         ):

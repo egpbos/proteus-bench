@@ -79,11 +79,11 @@ python3 -I SKILL_DIR/scripts/people.py CLONE OWNER/REPO N --items LINKED --cache
 git -C CLONE update-ref -d refs/related/N
 ```
 
-`--items` takes the numbers of the issues and PRs that the subject names (its `linked` list from Step 1). The script merges each person's commit emails by GitHub login, else by name, and gives:
+`--items` takes the issues and PRs that the subject names, as `N` or `OWNER/REPO#N` (its `linked` list from Step 1). The script merges each person's commit emails by GitHub login, else by name, and gives:
 
 - `removed_lines`: their lines at the base that the PR deletes or rewrites, per file and function (`git blame -w -M -C`);
 - `function_lines`: their lines in each base function the PR changes;
-- `first_added`: the functions they first added (`git log --follow -S 'def name('` on the file);
+- `first_added`: the functions they first added (`git log --follow -S 'def name('` on the file, checked against the qualified name);
 - `recent_commits` and `last_commit`: their commits to the changed files in the 12 months before the base;
 - `last_repo_commit`: their last commit anywhere in the repository in those 12 months;
 - `items`: the linked issues and PRs they opened;

@@ -37,18 +37,22 @@ def gh(*args):
 
 
 def changed_lines(clone, base, head):
-    """{path: ([base lines deleted or rewritten], [head lines added])}, renames by old path."""
-    out, path = defaultdict(lambda: ([], [])), None
-    for line in git(clone, 'diff', '-U0', '--find-renames', base, head).splitlines():
+    """{(base path, head path): ([base lines deleted or rewritten], [head lines added])}.
+
+    An added file has its head path twice, a deleted file its base path twice."""
+    out, old_path = defaultdict(lambda: ([], [])), None
+    diff = git(clone, '-c', 'core.quotePath=false', 'diff', '-U0', '--find-renames', base, head)
+    for line in diff.splitlines():
         if line.startswith('--- '):
-            path = line[6:] if line.startswith('--- a/') else None
-        elif line.startswith('+++ ') and path is None:
-            path = line[6:]
+            old_path = line[6:] if line.startswith('--- a/') else None
+        elif line.startswith('+++ '):
+            new_path = line[6:] if line.startswith('+++ b/') else old_path
+            paths = (old_path or new_path, new_path)
         elif m := HUNK.match(line):
             old, new = int(m[1]), int(m[3])
             old_n, new_n = (1 if g is None else int(g) for g in (m[2], m[4]))
-            out[path][0].extend(range(old, old + old_n))
-            out[path][1].extend(range(new, new + new_n))
+            out[paths][0].extend(range(old, old + old_n))
+            out[paths][1].extend(range(new, new + new_n))
     return out
 
 
@@ -62,11 +66,13 @@ def functions(source):
 
     def walk(node, prefix):
         for child in ast.iter_child_nodes(node):
+            inner = prefix
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = f'{prefix}{child.name}'
                 first = min([child.lineno, *(d.lineno for d in child.decorator_list)])
                 spans.append((first, child.end_lineno, name, isinstance(child, ast.ClassDef)))
-                walk(child, f'{name}.')
+                inner = f'{name}.'
+            walk(child, inner)
 
     walk(tree, '')
     return spans
@@ -113,23 +119,27 @@ def blame(clone, rev, path, lines):
 
 
 def first_added(clone, head, path, name):
-    """(email, name, sha, date) of the commit that first added `def name` to path, over renames."""
+    """(email, name, sha, date) of the oldest commit whose version of path, followed over
+    renames, defines the qualified name; None when no commit that adds `def name(` does."""
     needle = f'def {name.rsplit(".", 1)[-1]}('
     log = git(
         clone,
         'log',
         head,
         '--follow',
-        '--format=%H%x09%ae%x09%an%x09%as',
+        '--name-only',
+        '--format=%x00%H%x09%ae%x09%an%x09%as',
         '-S',
         needle,
         '--',
         path,
     )
-    if not log:
-        return None
-    sha, email, author, date = log.splitlines()[-1].split('\t')
-    return email.lower(), author, sha, date
+    for entry in reversed(log.split('\0')[1:]):
+        meta, *names = filter(None, entry.splitlines())
+        sha, email, author, date = meta.split('\t')
+        if any(s[2] == name for s in functions(source(clone, sha, names[-1]))):
+            return email.lower(), author, sha, date
+    return None
 
 
 def touched(spans, head_spans, old, new):
@@ -158,7 +168,7 @@ def record():
         'removed_lines': Counter(),
         'function_lines': Counter(),
         'first_added': set(),
-        'recent_commits': 0,
+        'recent_commits': set(),
         'last_commit': '',
         'last_repo_commit': '',
         'items': [],
@@ -196,10 +206,10 @@ def collect(clone, base, head):
     since, _ = window(clone, base)
     people = defaultdict(record)
 
-    for path, (old, new) in changed_lines(clone, base, head).items():
+    for (path, head_path), (old, new) in changed_lines(clone, base, head).items():
         spans, head_spans = (
-            functions(source(clone, rev, path)) if path.endswith('.py') else []
-            for rev in (base, head)
+            functions(source(clone, rev, name)) if name.endswith('.py') else []
+            for rev, name in ((base, path), (head, head_path))
         )
         for line, (email, name, sha) in blame(clone, base, path, old).items():
             span = enclosing(spans, line)
@@ -211,7 +221,7 @@ def collect(clone, base, head):
             for line in range(span[0], span[1] + 1):
                 email, name, sha = owners[line]
                 add(people, email, name, sha)['function_lines'][f'{path}::{span[2]}'] += 1
-            if hit := first_added(clone, head, path, span[2]):
+            if hit := first_added(clone, head, head_path, span[2]):
                 email, name, sha, date = hit
                 add(people, email, name, sha)['first_added'].add(
                     f'{path}::{span[2]} {sha[:9]} {date}'
@@ -220,7 +230,7 @@ def collect(clone, base, head):
         for row in log.splitlines():
             email, sha, date, name = row.split(' ', 3)
             p = add(people, email, name, sha)
-            p['recent_commits'] += 1
+            p['recent_commits'].add(sha)
             p['last_commit'] = max(p['last_commit'], date)
     for row in git(clone, 'log', base, f'--since={since}', '--format=%ae%x09%as').splitlines():
         email, date = row.split('\t')
@@ -251,11 +261,10 @@ def by_login(repo, people, cache):
 
 
 def merge(into, p):
-    for key in ('names', 'emails', 'first_added'):
+    for key in ('names', 'emails', 'first_added', 'recent_commits'):
         into[key] |= p[key]
     for key in ('removed_lines', 'function_lines'):
         into[key] += p[key]
-    into['recent_commits'] += p['recent_commits']
     into['last_commit'] = max(into['last_commit'], p['last_commit'])
     into['last_repo_commit'] = max(into['last_repo_commit'], p['last_repo_commit'])
 
@@ -265,7 +274,7 @@ def main():
     parser.add_argument('clone')
     parser.add_argument('repo')
     parser.add_argument('number', type=int)
-    parser.add_argument('--items', nargs='*', type=int, default=[])
+    parser.add_argument('--items', nargs='*', default=[], help='N or OWNER/REPO#N')
     parser.add_argument('--cache', type=Path, default=Path('related-cache'))
     args = parser.parse_args()
     pr = json.loads(
@@ -292,13 +301,13 @@ def main():
     base = git(args.clone, 'merge-base', pr['baseRefOid'], head).strip()
     args.cache.mkdir(parents=True, exist_ok=True)
     people = by_login(args.repo, collect(args.clone, base, head), args.cache)
-    for n in args.items:
-        item = json.loads(
-            gh('issue', 'view', str(n), '-R', args.repo, '--json', 'author,title')
-        )
+    for ref in args.items:
+        repo, _, n = ref.rpartition('#')
+        repo = repo or args.repo
+        item = json.loads(gh('issue', 'view', n, '-R', repo, '--json', 'author,title'))
         key = item['author']['login']
         people.setdefault(key, {**record(), 'login': key})['items'].append(
-            f'#{n} {item["title"]}'
+            f'{repo}#{n} {item["title"]}'
         )
     since, until = window(args.clone, base)
     for key, p in people.items():
@@ -310,6 +319,7 @@ def main():
     out = []
     for p in people.values():
         p.pop('sha')
+        p['recent_commits'] = len(p['recent_commits'])
         bot = re.search(r'\[bot\]|\bbot\b', f'{p["login"]} {" ".join(p["names"])}', re.I)
         p['excluded'] = 'pr_author' if p['login'] == owner else 'bot' if bot else None
         for key in ('names', 'emails', 'first_added'):

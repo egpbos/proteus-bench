@@ -1,0 +1,238 @@
+"""Tests for the related-work skill's related.py, with GitHub replaced by stubs.
+
+Contract clauses: diff_terms credits a changed line to the enclosing function from the hunk
+header or an earlier def, a top-level statement ends that function and a column-0 comment
+does not, config fields count as terms and test functions do not; pr_files uses the GraphQL
+file list unless the PR changes more files than it holds; refs reads qualified, URL and bare
+references; mentions needs word boundaries; each why_related reason fires only on its own
+evidence; repo_items keeps open items and PRs merged in the window, and stops paging merged
+PRs once a page ends before the window.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+SOLVER = 'src/pkg/solver.py'
+
+
+@pytest.fixture(autouse=True)
+def _no_diffs(related, monkeypatch):
+    monkeypatch.setattr(related, 'pr_diff', lambda *_: [])
+
+
+def _terms(related, monkeypatch, diff):
+    monkeypatch.setattr(related, 'pr_diff', lambda *_: diff.splitlines())
+    return related.diff_terms('o/r', 1, 'sha', None)
+
+
+def test_diff_terms_credits_hunk_header_and_defs(related, monkeypatch):
+    """A change under a hunk header def, and one after a def line, go to those functions."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -10,3 +10,3 @@ def solve(x):
+     y = x + 1
+-    return y
++    return 2 * y
+@@ -40,3 +40,4 @@ class Model:
+     def step(self):
++        self.n += 1
+         return self.n
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve', f'{SOLVER}::step'}
+
+
+def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
+    """A module-level change after a function is not credited to that function."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -20,4 +20,4 @@ def solve(x):
+     return y
+
+
+ LIMIT = 3
+-TOL = 1e-6
++TOL = 1e-8
+"""
+    assert _terms(related, monkeypatch, diff) == set()
+
+
+def test_diff_terms_column_zero_comment_keeps_function(related, monkeypatch):
+    """A comment at column 0 inside a function does not end it."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -20,3 +20,4 @@ def solve(x):
+     y = x
+ # disabled: y = 0
++    y += 1
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve'}
+
+
+def test_diff_terms_config_fields_and_tests(related, monkeypatch):
+    """A changed config field is a term; a changed test function is not."""
+    diff = """--- a/src/proteus/config/_struct.py
++++ b/src/proteus/config/_struct.py
+@@ -5,2 +5,2 @@ class Struct:
+-    tol: float = 1e-6
++    tol: float = 1e-8
+--- a/tests/test_solver.py
++++ b/tests/test_solver.py
+@@ -1,2 +1,2 @@ def test_solve():
+-    assert solve(1) == 2
++    assert solve(1) == 4
+"""
+    assert _terms(related, monkeypatch, diff) == {'src/proteus/config/_struct.py::tol'}
+
+
+def _pr(paths, changed_files):
+    return {
+        'number': 9,
+        'changedFiles': changed_files,
+        'files': {'nodes': [{'path': p} for p in paths]},
+    }
+
+
+def test_pr_files_uses_graphql_list_when_complete(related, monkeypatch):
+    """A PR whose file list is complete needs no REST call."""
+    monkeypatch.setattr(related, 'gh', pytest.fail)
+    assert related.pr_files('o/r', _pr(['a.py', 'b.py'], 2)) == ['a.py', 'b.py']
+
+
+def test_pr_files_pages_past_graphql_limit(related, monkeypatch):
+    """A PR with more changed files than listed is read from the paginated REST API."""
+    calls = []
+    monkeypatch.setattr(related, 'gh', lambda *a: calls.append(a) or 'a.py\nz z.py\n')
+    assert related.pr_files('o/r', _pr(['a.py'], 101)) == ['a.py', 'z z.py']
+    assert calls[0][:2] == ('api', '--paginate')
+    assert 'repos/o/r/pulls/9/files' in calls[0][2]
+
+
+def test_refs_reads_qualified_url_and_bare(related):
+    """Qualified, URL and bare references resolve; a word before # is not a reference."""
+    text = 'see o/r#3, #4 and https://github.com/x/y/pull/5, not foo#6'
+    assert related.refs(text, 's/t') == {('o/r', 3), ('s/t', 4), ('x/y', 5)}
+
+
+def test_mentions_needs_word_boundaries(related):
+    """A term inside a longer name is not a mention."""
+    assert related.mentions('call run_x here', {'run_x'}) == ['run_x']
+    assert related.mentions('call run_xy and xrun_x', {'run_x'}) == []
+
+
+ARGS = SimpleNamespace(repo='o/r', number=5, cache=None)
+
+
+def _item(repo='o/r', body='', paths=('src/pkg/solver.py',)):
+    return {
+        **_pr(paths, len(paths)),
+        'repo': repo,
+        'kind': 'PR',
+        'number': 7,
+        'title': 'Tune things',
+        'body': body,
+        'headRefOid': 'sha7',
+    }
+
+
+def _why(related, item, **subject):
+    parts = (set(subject.get(k, ())) for k in ('files', 'defs', 'terms', 'linked'))
+    return related.why_related(item, ARGS, tuple(parts))
+
+
+def test_why_linked_from_subject_needs_same_repo(related):
+    """A linked item counts only with its own repository."""
+    assert _why(related, _item(), linked={('o/r', 7)}) == {'linked_from_subject': True}
+    assert _why(related, _item(), linked={('x/y', 7)}) == {}
+
+
+def test_why_links_to_subject_resolves_bare_refs_in_own_repo(related):
+    """A bare #5 in another repository's item names that repository's #5, not the subject."""
+    assert _why(related, _item(repo='x/y', body='Follows o/r#5')) == {'links_to_subject': True}
+    assert _why(related, _item(repo='x/y', body='Follows #5')) == {}
+
+
+def test_why_same_files_matches_path_suffix(related):
+    """A subject path matches a candidate path that ends with it after a slash."""
+    assert _why(related, _item(), files={'pkg/solver.py'}) == {'same_files': [SOLVER]}
+    assert _why(related, _item(paths=('src/pkg/xsolver.py',)), files={'pkg/solver.py'}) == {}
+
+
+def test_why_same_definitions_intersects_diff_terms(related, monkeypatch):
+    """Only definitions both PRs change are reported."""
+    theirs = {f'{SOLVER}::solve', f'{SOLVER}::other'}
+    monkeypatch.setattr(related, 'diff_terms', lambda *_: theirs)
+    why = _why(related, _item(), files={SOLVER}, defs={f'{SOLVER}::solve', f'{SOLVER}::x'})
+    assert why == {'same_files': [SOLVER], 'same_definitions': [f'{SOLVER}::solve']}
+
+
+def test_why_changes_lines_naming_ignores_context(related, monkeypatch):
+    """Without subject definitions, a term on a changed line counts and on a context line not."""
+    diff = ['+    dispatch_script(x)', ' other(y)']
+    monkeypatch.setattr(related, 'pr_diff', lambda *_: diff)
+    why = _why(related, _item(), terms={'dispatch_script', 'other'})
+    assert why == {'changes_lines_naming': ['dispatch_script']}
+
+
+def test_why_mentions_skips_paths_in_other_repos(related):
+    """Another repository's item matches identifiers in its text, not paths."""
+    item = _item(repo='x/y', body=f'uses {SOLVER} and run_x')
+    assert _why(related, item, terms={SOLVER, 'run_x'}) == {'mentions': ['run_x']}
+    assert _why(related, _item(body=f'uses {SOLVER}'), terms={SOLVER}) == {'mentions': [SOLVER]}
+
+
+def _page(nodes, cursor=None):
+    return {
+        'pageInfo': {'hasNextPage': cursor is not None, 'endCursor': cursor},
+        'nodes': nodes,
+    }
+
+
+def test_repo_items_merged_window_and_paging(related, monkeypatch, tmp_path):
+    """Open PRs over two pages and issues are kept; merged PRs only inside the window, and
+    the merged listing stops at the first page that ends before the window."""
+    now = datetime.now(UTC)
+
+    def iso(days):
+        return (now - timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    recent = {'number': 1, 'updatedAt': iso(1), 'mergedAt': iso(1)}
+    old = {'number': 2, 'updatedAt': iso(20), 'mergedAt': iso(20)}
+    merged_cursors = []
+
+    def graphql(query, owner, name, cursor=None):
+        if 'issues(' in query:
+            return {'issues': _page([{'number': 30}])}
+        if 'states:OPEN' in query:
+            nodes = [{'number': 10}] if cursor is None else [{'number': 11}]
+            return {'pullRequests': _page(nodes, None if cursor else 'open2')}
+        merged_cursors.append(cursor)
+        nodes = [recent, old] if cursor is None else [{'number': 3, 'updatedAt': iso(30)}]
+        return {'pullRequests': _page(nodes, 'merged2')}
+
+    monkeypatch.setattr(related, 'graphql', graphql)
+    items = related.repo_items('o/r', tmp_path, 14)
+    assert [(i['kind'], i['number']) for i in items] == [
+        ('PR', 10),
+        ('PR', 11),
+        ('PR', 1),
+        ('issue', 30),
+    ]
+    assert merged_cursors == [None]
+
+
+def test_repo_items_without_merged_window(related, monkeypatch, tmp_path):
+    """--merged-days 0 lists no merged PRs at all."""
+
+    def graphql(query, owner, name, cursor=None):
+        assert 'MERGED' not in query
+        kind = 'issues' if 'issues(' in query else 'pullRequests'
+        return {kind: _page([])}
+
+    monkeypatch.setattr(related, 'graphql', graphql)
+    assert related.repo_items('o/r', tmp_path, 0) == []
