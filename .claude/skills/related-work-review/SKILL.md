@@ -110,7 +110,7 @@ Draft one FYI comment for the subject PR that tags the people you keep, and list
 Limits of the script:
 
 - Blame credits the last person who changed a line. A reformat takes the line over; a moved block or a renamed file does not.
-- `first_added` follows renames of the one file. A function moved in from another file shows the move commit.
+- `first_added` follows renames of the one file that git detects (at least 50 % similar); after a larger rewrite it shows the renaming commit or nothing. A function moved in from another file shows the move commit.
 - GitHub does not link every commit email to an account. Such a person has `login: null`; find the login by hand.
 
 ### Step 5: Report
