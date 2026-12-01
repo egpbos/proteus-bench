@@ -1,11 +1,10 @@
 """Open issues and pull requests, and pull requests merged in the last --merged-days days, that
-relate to one pull request, issue or planned change, as JSON on stdout.
+relate to one pull request, issue or planned change, as JSON on stdout or, with --brief, one
+line per candidate.
 
-Usage: python related.py OWNER/REPO [NUMBER] [--also REPO ...] [--terms T ...] [--cache DIR]
-                         [--max-age MIN] [--merged-days D]
 NUMBER is a pull request (open or merged) or an issue. Without NUMBER, the subject is a planned
 change given only by --terms (paths, functions, config keys). Uses GraphQL and `gh pr diff`, never
-the search API, and caches each repository's items for --max-age minutes and diffs by head commit.
+the search API, and caches each repository's items for an hour and diffs by head commit.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ REF = re.compile(
 IDENTIFIER = re.compile(r'[a-z][A-Z]|[A-Za-z0-9]_[A-Za-z]|\w\.\w')
 PATH = re.compile(r'[\w./-]+\.(?:py|toml|jl|f90|sh|md|ya?ml)\b')
 UNREAD_DIFFS = {}
+CACHE_AGE_S = 3600
 
 
 def gh(*args):
@@ -61,10 +61,10 @@ def pages(repo, kind, filters, fields, stop=None):
         cursor = page['pageInfo']['endCursor']
 
 
-def repo_items(repo, cache, max_age, merged_days):
+def repo_items(repo, cache, merged_days):
     """Open PRs and issues, and PRs merged in the last merged_days days."""
     path = cache / f'{repo.replace("/", "__")}__{merged_days}.json'
-    if path.exists() and time.time() - path.stat().st_mtime < max_age * 60:
+    if path.exists() and time.time() - path.stat().st_mtime < CACHE_AGE_S:
         return json.loads(path.read_text())
     since = (datetime.now(UTC) - timedelta(days=merged_days)).strftime('%Y-%m-%dT%H:%M:%SZ')
     prs = list(pages(repo, 'pullRequests', 'states:OPEN', PR_FIELDS))
@@ -123,7 +123,13 @@ def mentions(text, terms):
 
 def subject_terms(repo, number, cache):
     if number is None:
-        return {'__typename': 'PlannedChange', 'title': ''}, set(), set(), set(), set()
+        return (
+            {'__typename': 'PlannedChange', 'title': '', 'state': 'PLANNED'},
+            set(),
+            set(),
+            set(),
+            set(),
+        )
     owner, name = repo.split('/')
     subj = graphql(SUBJECT, owner=owner, name=name, n=number)['issueOrPullRequest']
     text = f'{subj["title"]}\n{subj["body"] or ""}'
@@ -193,7 +199,6 @@ def main():
     parser.add_argument('--also', nargs='*', default=[])
     parser.add_argument('--terms', nargs='*', default=[])
     parser.add_argument('--cache', type=Path, default=Path('related-cache'))
-    parser.add_argument('--max-age', type=float, default=60)
     parser.add_argument('--merged-days', type=int, default=14)
     parser.add_argument('--brief', action='store_true', help='one line per candidate, not JSON')
     args = parser.parse_args()
@@ -217,7 +222,7 @@ def main():
     )
     out = []
     for repo in [args.repo, *args.also]:
-        for item in repo_items(repo, args.cache, args.max_age, args.merged_days):
+        for item in repo_items(repo, args.cache, args.merged_days):
             if (repo, item['number']) == (args.repo, args.number):
                 continue
             if why := why_related(item, args, (files, defs, terms, linked)):

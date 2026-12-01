@@ -1,6 +1,6 @@
 ---
 name: related-work-review
-description: Find the work that already exists around an issue, a planned change or a pull request, so that nobody redoes or breaks it. Before work starts (quick and cheap), lists the open and recently merged PRs and open issues that already do the job, collide with it or belong with it. When a PR is ready for human review, checks overlaps with trial merges, finds the people whose code the PR changes and drafts the FYI comment, prefixed with the handshake emoji, that tags them. After a merge, finds the open PRs that need a rebase and the issues it answers. Reports start with the link emoji. Only reports and drafts; never posts or tags anyone. For egpbos/proteus-bench, FormingWorlds/PROTEUS and the PROTEUS module repositories. Use before designing or starting work on an issue or change, when a PR is ready for human review, and after a PR is merged.
+description: Find the work that already exists around an issue, a planned change or a pull request, so that nobody redoes or breaks it. Before work starts (quick and cheap), lists the open and recently merged PRs and open issues that already do the job, collide with it or belong with it. When a PR is ready for human review, checks overlaps with trial merges, finds the people whose code the PR changes and drafts the FYI comment, prefixed with the handshake emoji, that tags them. After a merge, finds the open PRs that need a rebase and the issues it answers. Reports start with the link emoji. Reports and drafts; posts nothing unless the maintainer asks, and never tags anyone. For egpbos/proteus-bench, FormingWorlds/PROTEUS and the PROTEUS module repositories. Use before designing or starting work on an issue or change, when a PR is ready for human review, and after a PR is merged.
 ---
 
 # Related-work review
@@ -10,7 +10,7 @@ You check that a piece of work does not redo or break other people's work, and t
 ## Scope and authority
 
 - **Repositories.** The subject's own repository fully. Read-only for mentions and links: `nichollsh/AGNI`, `FormingWorlds/{Zalmoxis,CALLIOPE,JANUS,MORS,aragog,ZEPHYRUS,SPIDER,fwl-io,Obliqua,VULCAN,Morrigan,SOCRATES,atmodeller}`, `ExoInteriors/BOREAS`, `nichollsh/LovePy`, `Interra-Project/collaboration`. For a proteus-bench subject, only proteus-bench and PROTEUS.
-- **You only report.** Never comment, review, label, ping or react on any issue or PR. Never merge, push or close anything. A message to another person ("your #NNN and this PR both change X") is a draft for the maintainer.
+- **You only report.** Never comment, review, label, ping or react on any issue or PR, with one exception: when the maintainer asks, post your report on the subject PR (Step 5). Never merge, push or close anything. A message to another person ("your #NNN and this PR both change X") is a draft for the maintainer.
 - **Emoji.** Your report starts with "🔗 ". The FYI comment that tags the affected people starts with "🤝 ". The other agents use 🧐, 💂 and 🤖.
 - **Rate limits.** Never use the GitHub search API. The scripts use GraphQL list queries, `gh pr diff` and the REST commits API, and cache what they fetch.
 - **Paths.** `SKILL_DIR` is this skill's folder; `scratch` is your own scratch directory. Make clones there, never in another session's checkout.
@@ -130,4 +130,4 @@ Run Step 1 on the merged PR with `--merged-days 0`, then the trial merge of Step
 
 ## Evaluation
 
-Code metrics cannot see the value of this review. The maintainer rates every finding and every person in an FYI draft (useful, noise, wrong, or missed when the maintainer adds a person) in a log outside this repository. Give each finding in a form that fits that log: subject, candidate, relation, confidence. For the FYI comments, the signal is whether the tagged people reply or react, which FormingWorlds/PROTEUS#1096 tracks.
+Code metrics cannot see the value of this review, so the maintainer rates each finding and each person in an FYI draft: useful, noise, wrong, or missed when the maintainer adds a person. Give each finding with its subject, candidate, relation and confidence, so that it can be rated. For the FYI comments, the signal is whether the tagged people reply or react, which FormingWorlds/PROTEUS#1096 tracks.

@@ -1,9 +1,8 @@
 """People whose code a pull request changes, as JSON on stdout.
 
-Usage: python people.py CLONE OWNER/REPO NUMBER [--items N ...] [--months M] [--cache DIR]
 CLONE is a clone of OWNER/REPO. For every author it lists the base lines the PR deletes or
 rewrites, the changed functions they wrote lines of or first added, their commits to the changed
-files in the M months (default 12) before the PR's base commit, their last commit anywhere in the
+files in the 12 months before the PR's base commit, their last commit anywhere in the
 repository in that window, and the linked items (--items) they opened. Works on open and merged
 PRs. When CLONE lacks the base or head commit, it fetches them, the head as refs/related/NUMBER;
 delete that ref afterwards.
@@ -21,6 +20,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+MONTHS = 12
 HUNK = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
 NOREPLY = re.compile(r'^(?:\d+\+)?([\w-]+)@users\.noreply\.github\.com$')
 
@@ -146,10 +146,7 @@ def login(repo, email, sha):
     """GitHub login of a commit author, from a noreply address or else the commit's author."""
     if m := NOREPLY.match(email):
         return m[1]
-    try:
-        return gh('api', f'repos/{repo}/commits/{sha}', '--jq', '.author.login').strip() or None
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return None
+    return gh('api', f'repos/{repo}/commits/{sha}', '--jq', '.author.login').strip() or None
 
 
 def record():
@@ -176,30 +173,27 @@ def add(people, email, name, sha):
     return p
 
 
-def window(clone, base, months):
+def window(clone, base):
     """(since, until) ISO dates: the months before the base commit."""
     base_time = int(git(clone, 'log', '-1', '--format=%ct', base))
-    since = datetime.fromtimestamp(base_time - months * 30.44 * 86400, UTC)
+    since = datetime.fromtimestamp(base_time - MONTHS * 30.44 * 86400, UTC)
     return since.date().isoformat(), datetime.fromtimestamp(base_time, UTC).date().isoformat()
 
 
 def last_repo_commit(repo, login, since, until):
     """Date of the login's last commit in the repository in the window, from GitHub, so that
-    every email of the login counts; '' when there is none or GitHub does not answer."""
+    every email of the login counts; '' when there is none."""
     query = (
         f'repos/{repo}/commits?author={login}&since={since}T00:00:00Z&until={until}T23:59:59Z'
     )
-    try:
-        return gh(
-            'api', f'{query}&per_page=1', '--jq', '.[0].commit.author.date // ""'
-        ).strip()[:10]
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return ''
+    return gh('api', f'{query}&per_page=1', '--jq', '.[0].commit.author.date // ""').strip()[
+        :10
+    ]
 
 
-def collect(clone, base, head, months):
+def collect(clone, base, head):
     """{email: record} from blame of the changed lines and functions, and the recent log."""
-    since, _ = window(clone, base, months)
+    since, _ = window(clone, base)
     people = defaultdict(record)
 
     for path, (old, new) in changed_lines(clone, base, head).items():
@@ -280,7 +274,6 @@ def main():
     parser.add_argument('repo')
     parser.add_argument('number', type=int)
     parser.add_argument('--items', nargs='*', type=int, default=[])
-    parser.add_argument('--months', type=int, default=12)
     parser.add_argument('--cache', type=Path, default=Path('related-cache'))
     args = parser.parse_args()
     pr = json.loads(
@@ -306,7 +299,7 @@ def main():
     head = pr['headRefOid']
     base = git(args.clone, 'merge-base', pr['baseRefOid'], head).strip()
     args.cache.mkdir(parents=True, exist_ok=True)
-    people = by_login(args.repo, collect(args.clone, base, head, args.months), args.cache)
+    people = by_login(args.repo, collect(args.clone, base, head), args.cache)
     for n in args.items:
         item = json.loads(
             gh('issue', 'view', str(n), '-R', args.repo, '--json', 'author,title')
@@ -315,7 +308,7 @@ def main():
         people.setdefault(key, {**record(), 'login': key})['items'].append(
             f'#{n} {item["title"]}'
         )
-    since, until = window(args.clone, base, args.months)
+    since, until = window(args.clone, base)
     for key, p in people.items():
         if p['login'] and key == p['login']:
             p['last_repo_commit'] = max(
