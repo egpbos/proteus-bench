@@ -109,14 +109,11 @@ def scope(stack, code):
         stack.append((indent, m[1]))
 
 
-def short_name(term):
-    return term.split('::')[1].split('.')[-1]
-
-
 def diff_terms(repo, number, sha, cache):
-    """{'path::Qualified.name'} of the innermost definitions holding changed lines, and of
-    changed config fields, under the base and the head path of the file. Only definitions seen
-    in the hunk or its header count; the base and head sides keep their own definitions."""
+    """{'path::name'} of the innermost definitions holding changed lines, and of changed config
+    fields, under the base and the head path of the file. Only definitions seen in the hunk or
+    its header count; the base and head sides keep their own definitions. Names are not
+    qualified: a GitHub hunk header shows a method without its indent or class."""
     terms, paths, sides, header = set(), set(), ([], []), False
     for line in pr_diff(repo, number, sha, cache):
         if line.startswith('diff --git '):
@@ -132,9 +129,9 @@ def diff_terms(repo, number, sha, cache):
             for side in sides if line[0] == ' ' else [stack]:
                 scope(side, line[1:])
             field = any('/config/' in p for p in paths) and CONFIG_FIELD.match(line)
-            if line[0] != ' ' and (name := field and field[1] or '.'.join(n for _, n in stack)):
+            if line[0] != ' ' and (name := field and field[1] or stack and stack[-1][1]):
                 terms |= {f'{p}::{name}' for p in paths}
-    return {t for t in terms if not short_name(t).startswith('test_')}
+    return {t for t in terms if not t.split('::')[1].startswith('test_')}
 
 
 def pr_files(repo, pr):
@@ -191,7 +188,7 @@ def subject_terms(repo, number, cache):
     linked |= {
         (repo, int(n)) for n in re.findall(r'(?<![\w.])(\d{2,5})(?![\w.])', subj['headRefName'])
     }
-    return subj, files, defs, {short_name(d) for d in defs}, linked
+    return subj, files, defs, {d.split('::')[1] for d in defs}, linked
 
 
 def why_related(item, args, subject):

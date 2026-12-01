@@ -1,12 +1,12 @@
 """Tests for the related-work skill's related.py, with GitHub replaced by stubs.
 
-Contract clauses: diff_terms credits a changed line to the qualified name of the innermost
-definition from the hunk header or an earlier def, under both paths of a renamed file, with
-file headers read only before a file's first hunk; a statement at the indent of a def or less
-ends it on its own side of the diff while a comment or a closing bracket does not; config fields count as terms and test functions do not;
-pr_files uses the GraphQL file list unless the PR renames a file or changes more files than
+Contract clauses: diff_terms credits a changed line to the innermost definition from the hunk
+header or an earlier def, not to a method shown in the header, under both paths of a renamed
+file, with file headers read only before a file's first hunk; a statement at the indent of a
+def or less ends it on its own side of the diff while a comment or a closing bracket does
+not; config fields count as terms and test functions do not; pr_files uses the GraphQL file list unless the PR renames a file or changes more files than
 it holds, lists the earlier path of a renamed file, and records a list that stays short;
-subject_terms gives the short names of a PR's definitions; pr_diff records a refused diff
+subject_terms gives the names of a PR's definitions without the path; pr_diff records a refused diff
 with its first stderr line, else the exit status; refs reads qualified, URL and bare
 references; mentions needs word boundaries; each why_related reason fires only on its own
 evidence; repo_items keeps open items and PRs merged in the window, and stops paging merged
@@ -51,7 +51,7 @@ def test_diff_terms_credits_hunk_header_and_defs(related, monkeypatch):
 +        self.n += 1
          return self.n
 """
-    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve', f'{SOLVER}::Model.step'}
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve', f'{SOLVER}::step'}
 
 
 def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
@@ -98,24 +98,25 @@ def test_diff_terms_sides_keep_own_definitions(related, monkeypatch):
 +        self.ready = True
 +    timeout = 2
 """
-    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model', f'{SOLVER}::Model.solve'}
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model', f'{SOLVER}::solve'}
 
 
-def test_diff_terms_methods_of_two_classes_differ(related, monkeypatch):
-    """Changes to A.run and B.run give two terms, not one shared short name."""
+def test_diff_terms_method_after_header_method(related, monkeypatch):
+    """GitHub shows a method in the hunk header without its indent; the next method in the
+    hunk is its own term, not one nested in the header method."""
     diff = f"""diff --git a/{SOLVER} b/{SOLVER}
 --- a/{SOLVER}
 +++ b/{SOLVER}
-@@ -1,3 +1,3 @@ class A:
-     def run(self):
+@@ -10,6 +10,6 @@ def start(self):
+         x = 1
+-        return x
++        return 2 * x
+
+     def stop(self):
 -        return 1
 +        return 2
-@@ -9,3 +9,3 @@ class B:
-     def run(self):
--        return 1
-+        return 3
 """
-    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::A.run', f'{SOLVER}::B.run'}
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::start', f'{SOLVER}::stop'}
 
 
 def test_diff_terms_renamed_file_under_both_paths(related, monkeypatch):
@@ -270,9 +271,9 @@ def test_pr_files_records_short_rest_list(related, monkeypatch):
     assert related.NOT_READ == {'o/r#9': 'files: 2 of 3500 listed'}
 
 
-def test_subject_terms_short_names_of_pr_definitions(related, monkeypatch):
-    """A PR subject's names are the short names of its qualified definitions, so that a
-    candidate that names the method alone still matches."""
+def test_subject_terms_names_of_pr_definitions(related, monkeypatch):
+    """A PR subject's names are its changed definitions without the path, so that a
+    candidate that names the function alone matches."""
     subj = {
         **_pr([SOLVER], 1),
         '__typename': 'PullRequest',
@@ -284,7 +285,7 @@ def test_subject_terms_short_names_of_pr_definitions(related, monkeypatch):
         'closingIssuesReferences': {'nodes': []},
     }
     monkeypatch.setattr(related, 'graphql', lambda *a, **k: {'issueOrPullRequest': subj})
-    monkeypatch.setattr(related, 'diff_terms', lambda *_: {f'{SOLVER}::Model.run_step'})
+    monkeypatch.setattr(related, 'diff_terms', lambda *_: {f'{SOLVER}::run_step'})
     assert related.subject_terms('o/r', 9, None)[3] == {'run_step'}
 
 

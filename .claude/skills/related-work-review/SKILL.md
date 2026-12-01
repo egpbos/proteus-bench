@@ -49,7 +49,7 @@ Merged PRs are left out here: the before-work check covers them, and GitHub repo
 - `linked_from_subject`: the subject's body, commits, branch name or closing references name it;
 - `links_to_subject`: it names the subject;
 - `same_files`: an open PR changes a file the subject changes, with a renamed file under its old and new path;
-- `same_definitions`: both change lines inside the same function, class or config field of the same file, by qualified name (`Model.step`). The name holds only the definitions the diff shows: a hunk header that shows `def step` without its class gives `step`. One PR can then give `Model.step` and the other `step` for the same method, and the pair shows only `same_files`;
+- `same_definitions`: both change lines inside a function, class or config field of the same name in the same file. A GitHub hunk header shows a method without its class, so the names are not qualified: `A.run` and `B.run` of one file match too. Read both hunks before you give a relation;
 - `changes_lines_naming`: an open PR's changed lines name a term (issue or planned-change subjects only);
 - `mentions`: its title or body names a touched path or identifier.
 
