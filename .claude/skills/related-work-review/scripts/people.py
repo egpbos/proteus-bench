@@ -216,17 +216,9 @@ def collect(clone, base, head):
                 add(people, email, name, sha)['first_added'].add(
                     f'{path}::{span[2]} {sha[:9]} {date}'
                 )
-        log = git(
-            clone,
-            'log',
-            base,
-            f'--since={since}',
-            '--format=%ae%x09%an%x09%H%x09%as',
-            '--',
-            path,
-        )
+        log = git(clone, 'log', base, f'--since={since}', '--format=%ae %H %as %an', '--', path)
         for row in log.splitlines():
-            email, name, sha, date = row.split('\t')
+            email, sha, date, name = row.split(' ', 3)
             p = add(people, email, name, sha)
             p['recent_commits'] += 1
             p['last_commit'] = max(p['last_commit'], date)
