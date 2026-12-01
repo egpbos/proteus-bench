@@ -1,9 +1,9 @@
 """Tests for the related-work skill's related.py, with GitHub replaced by stubs.
 
 Contract clauses: diff_terms credits a changed line to the qualified name of the innermost
-definition from the hunk header or an earlier def, under both paths of a renamed file; a
-statement at the indent of a def or less ends it on its own side of the diff while a comment
-or a closing bracket does not; config fields count as terms and test functions do not;
+definition from the hunk header or an earlier def, under both paths of a renamed file, with
+file headers read only before a file's first hunk; a statement at the indent of a def or less
+ends it on its own side of the diff while a comment or a closing bracket does not; config fields count as terms and test functions do not;
 pr_files uses the GraphQL file list unless the PR renames a file or changes more files than
 it holds, lists the earlier path of a renamed file, and records a list that stays short;
 subject_terms gives the short names of a PR's definitions; pr_diff records a refused diff
@@ -39,7 +39,8 @@ def _terms(related, monkeypatch, diff):
 
 def test_diff_terms_credits_hunk_header_and_defs(related, monkeypatch):
     """A change under a hunk header def, and one after a def line, go to those functions."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -10,3 +10,3 @@ def solve(x):
      y = x + 1
@@ -55,7 +56,8 @@ def test_diff_terms_credits_hunk_header_and_defs(related, monkeypatch):
 
 def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
     """A module-level change after a function is not credited to that function."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -20,4 +20,4 @@ def solve(x):
      return y
@@ -70,7 +72,8 @@ def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
 
 def test_diff_terms_class_attribute_after_method(related, monkeypatch):
     """A class attribute after a method belongs to the class, not to the method."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -1,4 +1,4 @@
  class Model:
@@ -84,7 +87,8 @@ def test_diff_terms_class_attribute_after_method(related, monkeypatch):
 
 def test_diff_terms_sides_keep_own_definitions(related, monkeypatch):
     """A deleted class attribute does not end the method that an added line extends."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -1,4 +1,5 @@
  class Model:
@@ -99,7 +103,8 @@ def test_diff_terms_sides_keep_own_definitions(related, monkeypatch):
 
 def test_diff_terms_methods_of_two_classes_differ(related, monkeypatch):
     """Changes to A.run and B.run give two terms, not one shared short name."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -1,3 +1,3 @@ class A:
      def run(self):
@@ -116,11 +121,13 @@ def test_diff_terms_methods_of_two_classes_differ(related, monkeypatch):
 def test_diff_terms_renamed_file_under_both_paths(related, monkeypatch):
     """A change in a renamed file is a term of the old and the new path; the next file's
     terms do not carry the old path on."""
-    diff = """--- a/src/old.py
+    diff = """diff --git a/src/old.py b/src/new.py
+--- a/src/old.py
 +++ b/src/new.py
 @@ -1,2 +1,2 @@ def f():
 -    return 1
 +    return 2
+diff --git a/src/added.py b/src/added.py
 --- /dev/null
 +++ b/src/added.py
 @@ -0,0 +1,2 @@
@@ -134,9 +141,28 @@ def test_diff_terms_renamed_file_under_both_paths(related, monkeypatch):
     }
 
 
+def test_diff_terms_removed_dash_line_keeps_paths(related, monkeypatch):
+    """Changed content lines that read as file headers in the diff neither drop nor add a
+    path, so the change after them counts under the file's own path only."""
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -1,6 +1,5 @@
+ NOTE = \"\"\"
+--- a/obsolete.py
++++ b/current.py
+ \"\"\"
+ def solve(x):
+-    return x
++    return 2 * x
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve'}
+
+
 def test_diff_terms_signature_close_keeps_function(related, monkeypatch):
     """The closing line of a multi-line signature does not end the function."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -1,5 +1,5 @@
  def solve(
@@ -150,7 +176,8 @@ def test_diff_terms_signature_close_keeps_function(related, monkeypatch):
 
 def test_diff_terms_column_zero_comment_keeps_function(related, monkeypatch):
     """A comment at column 0 inside a function does not end it."""
-    diff = f"""--- a/{SOLVER}
+    diff = f"""diff --git a/{SOLVER} b/{SOLVER}
+--- a/{SOLVER}
 +++ b/{SOLVER}
 @@ -20,3 +20,4 @@ def solve(x):
      y = x
@@ -162,11 +189,13 @@ def test_diff_terms_column_zero_comment_keeps_function(related, monkeypatch):
 
 def test_diff_terms_config_fields_and_tests(related, monkeypatch):
     """A changed config field is a term; a changed test function is not."""
-    diff = """--- a/src/proteus/config/_struct.py
+    diff = """diff --git a/src/proteus/config/_struct.py b/src/proteus/config/_struct.py
+--- a/src/proteus/config/_struct.py
 +++ b/src/proteus/config/_struct.py
 @@ -5,2 +5,2 @@ class Struct:
 -    tol: float = 1e-6
 +    tol: float = 1e-8
+diff --git a/tests/test_solver.py b/tests/test_solver.py
 --- a/tests/test_solver.py
 +++ b/tests/test_solver.py
 @@ -1,2 +1,2 @@ def test_solve():

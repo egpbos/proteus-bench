@@ -117,14 +117,14 @@ def diff_terms(repo, number, sha, cache):
     """{'path::Qualified.name'} of the innermost definitions holding changed lines, and of
     changed config fields, under the base and the head path of the file. Only definitions seen
     in the hunk or its header count; the base and head sides keep their own definitions."""
-    terms, paths, sides = set(), set(), ([], [])
+    terms, paths, sides, header = set(), set(), ([], []), False
     for line in pr_diff(repo, number, sha, cache):
-        if line.startswith('--- '):
-            paths, sides = set(), ([], [])
-        if line.startswith(('--- a/', '+++ b/')):
+        if line.startswith('diff --git '):
+            paths, header = set(), True
+        elif header and line.startswith(('--- a/', '+++ b/')):
             paths.add(line[6:])
         elif line.startswith('@@'):
-            sides = ([], [])
+            sides, header = ([], []), False
             for side in sides:
                 scope(side, line.split('@@')[-1][1:])
         elif line and line[0] in ' +-':
