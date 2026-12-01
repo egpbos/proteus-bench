@@ -1,10 +1,13 @@
 """Tests for the related-work skill's related.py, with GitHub replaced by stubs.
 
-Contract clauses: diff_terms credits a changed line to the innermost definition from the
-hunk header or an earlier def, a statement at the indent of a def or less ends it on its own
-side of the diff while a comment or a closing bracket does not, config fields count as terms and test functions do
-not; pr_files uses the GraphQL file list unless the PR changes more files than it holds, and
-records a list that stays short; refs reads qualified, URL and bare
+Contract clauses: diff_terms credits a changed line to the qualified name of the innermost
+definition from the hunk header or an earlier def, under both paths of a renamed file; a
+statement at the indent of a def or less ends it on its own side of the diff while a comment
+or a closing bracket does not; config fields count as terms and test functions do not;
+pr_files uses the GraphQL file list unless the PR renames a file or changes more files than
+it holds, lists the earlier path of a renamed file, and records a list that stays short;
+subject_terms gives the short names of a PR's definitions; pr_diff records a refused diff
+with its first stderr line, else the exit status; refs reads qualified, URL and bare
 references; mentions needs word boundaries; each why_related reason fires only on its own
 evidence; repo_items keeps open items and PRs merged in the window, and stops paging merged
 PRs once a page ends before the window.
@@ -12,7 +15,9 @@ PRs once a page ends before the window.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from subprocess import CalledProcessError
 from types import SimpleNamespace
 
 import pytest
@@ -45,7 +50,7 @@ def test_diff_terms_credits_hunk_header_and_defs(related, monkeypatch):
 +        self.n += 1
          return self.n
 """
-    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve', f'{SOLVER}::step'}
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve', f'{SOLVER}::Model.step'}
 
 
 def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
@@ -89,7 +94,44 @@ def test_diff_terms_sides_keep_own_definitions(related, monkeypatch):
 +        self.ready = True
 +    timeout = 2
 """
-    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model', f'{SOLVER}::solve'}
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model', f'{SOLVER}::Model.solve'}
+
+
+def test_diff_terms_methods_of_two_classes_differ(related, monkeypatch):
+    """Changes to A.run and B.run give two terms, not one shared short name."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -1,3 +1,3 @@ class A:
+     def run(self):
+-        return 1
++        return 2
+@@ -9,3 +9,3 @@ class B:
+     def run(self):
+-        return 1
++        return 3
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::A.run', f'{SOLVER}::B.run'}
+
+
+def test_diff_terms_renamed_file_under_both_paths(related, monkeypatch):
+    """A change in a renamed file is a term of the old and the new path; the next file's
+    terms do not carry the old path on."""
+    diff = """--- a/src/old.py
++++ b/src/new.py
+@@ -1,2 +1,2 @@ def f():
+-    return 1
++    return 2
+--- /dev/null
++++ b/src/added.py
+@@ -0,0 +1,2 @@
++def g():
++    return 1
+"""
+    assert _terms(related, monkeypatch, diff) == {
+        'src/old.py::f',
+        'src/new.py::f',
+        'src/added.py::g',
+    }
 
 
 def test_diff_terms_signature_close_keeps_function(related, monkeypatch):
@@ -134,11 +176,11 @@ def test_diff_terms_config_fields_and_tests(related, monkeypatch):
     assert _terms(related, monkeypatch, diff) == {'src/proteus/config/_struct.py::tol'}
 
 
-def _pr(paths, changed_files):
+def _pr(paths, changed_files, change='MODIFIED'):
     return {
         'number': 9,
         'changedFiles': changed_files,
-        'files': {'nodes': [{'path': p} for p in paths]},
+        'files': {'nodes': [{'path': p, 'changeType': change} for p in paths]},
     }
 
 
@@ -151,18 +193,70 @@ def test_pr_files_uses_graphql_list_when_complete(related, monkeypatch):
 def test_pr_files_pages_past_graphql_limit(related, monkeypatch):
     """A PR with more changed files than listed is read from the paginated REST API."""
     calls = []
-    monkeypatch.setattr(related, 'gh', lambda *a: calls.append(a) or 'a.py\nz z.py\n')
+    pages = [[{'filename': 'a.py'}], [{'filename': 'z z.py'}]]
+    monkeypatch.setattr(related, 'gh', lambda *a: calls.append(a) or json.dumps(pages))
     assert related.pr_files('o/r', _pr(['a.py'], 2)) == ['a.py', 'z z.py']
-    assert calls[0][:2] == ('api', '--paginate')
-    assert 'repos/o/r/pulls/9/files' in calls[0][2]
+    assert calls[0][:3] == ('api', '--paginate', '--slurp')
+    assert 'repos/o/r/pulls/9/files' in calls[0][3]
     assert related.NOT_READ == {}
+
+
+def test_pr_files_lists_earlier_path_of_rename(related, monkeypatch):
+    """A renamed file sends the PR to the REST API, which gives the earlier path too."""
+    listed = [{'filename': 'new.py', 'previous_filename': 'old.py'}, {'filename': 'b.py'}]
+    monkeypatch.setattr(related, 'gh', lambda *a: json.dumps([listed]))
+    assert related.pr_files('o/r', _pr(['new.py', 'b.py'], 2, 'RENAMED')) == [
+        'new.py',
+        'old.py',
+        'b.py',
+    ]
+    assert related.NOT_READ == {}
+
+
+def test_pr_diff_records_refused_diff(related, monkeypatch, tmp_path):
+    """A refused diff is recorded with the first stderr line, or the exit status without one."""
+    monkeypatch.undo()
+
+    def refuse(stderr):
+        def gh(*_):
+            raise CalledProcessError(1, 'gh', stderr=stderr)
+
+        return gh
+
+    monkeypatch.setattr(related, 'gh', refuse('diff too large\nsee docs\n'))
+    assert related.pr_diff('o/r', 3, 'sha', tmp_path) == []
+    monkeypatch.setattr(related, 'gh', refuse(''))
+    assert related.pr_diff('o/r', 4, 'sha', tmp_path) == []
+    assert related.NOT_READ == {
+        'o/r#3': 'diff: diff too large',
+        'o/r#4': 'diff: gh exit status 1',
+    }
 
 
 def test_pr_files_records_short_rest_list(related, monkeypatch):
     """A REST list shorter than the changed-file count is recorded, not passed off as whole."""
-    monkeypatch.setattr(related, 'gh', lambda *a: 'a.py\nb.py\n')
+    listed = [{'filename': 'a.py'}, {'filename': 'b.py'}]
+    monkeypatch.setattr(related, 'gh', lambda *a: json.dumps([listed]))
     assert related.pr_files('o/r', _pr(['a.py'], 3500)) == ['a.py', 'b.py']
     assert related.NOT_READ == {'o/r#9': 'files: 2 of 3500 listed'}
+
+
+def test_subject_terms_short_names_of_pr_definitions(related, monkeypatch):
+    """A PR subject's names are the short names of its qualified definitions, so that a
+    candidate that names the method alone still matches."""
+    subj = {
+        **_pr([SOLVER], 1),
+        '__typename': 'PullRequest',
+        'title': 'Speed up',
+        'body': None,
+        'headRefName': 'speed',
+        'headRefOid': 'sha',
+        'commits': {'nodes': []},
+        'closingIssuesReferences': {'nodes': []},
+    }
+    monkeypatch.setattr(related, 'graphql', lambda *a, **k: {'issueOrPullRequest': subj})
+    monkeypatch.setattr(related, 'diff_terms', lambda *_: {f'{SOLVER}::Model.run_step'})
+    assert related.subject_terms('o/r', 9, None)[3] == {'run_step'}
 
 
 def test_refs_reads_qualified_url_and_bare(related):

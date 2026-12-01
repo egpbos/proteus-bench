@@ -4,8 +4,9 @@ Contract clauses: functions lists every function and class with qualified names 
 decorator lines, also inside module-level blocks, and nothing for unparsable source;
 enclosing picks the innermost span; touched gives the base functions that hold a deleted
 line or share a name with a function holding an added line, never classes; login reads
-noreply addresses without GitHub; by_login merges one person's emails by login, else by
-name, counts a commit once and caches found logins.
+noreply addresses without GitHub and gives lowercase logins; by_login merges one person's emails by login, else by
+name, adds up their blamed lines, keeps their first_added functions, counts a commit once
+and caches found logins.
 """
 
 from __future__ import annotations
@@ -67,27 +68,33 @@ def test_touched_by_deleted_line_and_added_name(people):
 
 
 def test_login_from_noreply_without_github(people, monkeypatch):
-    """A noreply address gives the login; other addresses ask GitHub for the commit author."""
-    monkeypatch.setattr(people, 'gh', lambda *a: 'carol\n')
-    assert people.login('o/r', '123+alice@users.noreply.github.com', 'sha') == 'alice'
+    """A noreply address gives the login; other addresses ask GitHub for the commit author;
+    a login in capitals comes back lowercase, as a lowercased noreply address gives it."""
+    monkeypatch.setattr(people, 'gh', lambda *a: 'Carol\n')
+    assert people.login('o/r', '123+Alice@users.noreply.github.com', 'sha') == 'alice'
     assert people.login('o/r', 'bob@users.noreply.github.com', 'sha') == 'bob'
     assert people.login('o/r', 'c@example.org', 'sha') == 'carol'
 
 
-def _person(people, email, name, shas):
+def _person(people, email, name, shas, lines=None):
     p = people.record()
     p.update(names={name}, emails={email}, sha=shas[0], recent_commits=set(shas))
+    for key, n in (lines or {}).items():
+        p['removed_lines'][key] = n
+        p['function_lines'][key] = 2 * n
+        p['first_added'].add(f'{key} {shas[0]}')
     return p
 
 
 def test_by_login_merges_emails_and_names(people, monkeypatch, tmp_path):
-    """Two emails of one login merge, counting a shared commit once; an unresolved email
-    joins the person with the same name; another unresolved email stays apart."""
+    """Two emails of one login merge, counting a shared commit once and adding up blamed
+    lines; an unresolved email joins the person with the same name; another unresolved email
+    stays apart."""
     logins = {'a1': 'alice', 'a2': 'alice'}
     monkeypatch.setattr(people, 'gh', lambda *a: logins.get(a[1].rsplit('/', 1)[-1], ''))
     found = {
-        'a@work.org': _person(people, 'a@work.org', 'Alice A', ['a1', 's']),
-        'a@home.org': _person(people, 'a@home.org', 'Alice A', ['a2', 's']),
+        'a@work.org': _person(people, 'a@work.org', 'Alice A', ['a1', 's'], {'m.py::f': 3}),
+        'a@home.org': _person(people, 'a@home.org', 'Alice A', ['a2', 's'], {'m.py::f': 4}),
         'a@old.org': _person(people, 'a@old.org', 'Alice A', ['x1']),
         'z@else.org': _person(people, 'z@else.org', 'Zed', ['z1']),
     }
@@ -95,6 +102,9 @@ def test_by_login_merges_emails_and_names(people, monkeypatch, tmp_path):
     assert sorted(out) == ['alice', 'z@else.org']
     assert out['alice']['emails'] == {'a@work.org', 'a@home.org', 'a@old.org'}
     assert len(out['alice']['recent_commits']) == 4
+    assert out['alice']['removed_lines'] == {'m.py::f': 7}
+    assert out['alice']['function_lines'] == {'m.py::f': 14}
+    assert out['alice']['first_added'] == {'m.py::f a1', 'm.py::f a2'}
     assert out['z@else.org']['login'] is None
     assert json.loads((tmp_path / 'logins.json').read_text()) == {
         'a@home.org': 'alice',

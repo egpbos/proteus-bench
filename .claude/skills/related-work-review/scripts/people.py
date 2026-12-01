@@ -160,10 +160,11 @@ def touched(spans, head_spans, old, new):
 
 
 def login(repo, email, sha):
-    """GitHub login of a commit author, from a noreply address or else the commit's author."""
-    if m := NOREPLY.match(email):
-        return m[1]
-    return gh('api', f'repos/{repo}/commits/{sha}', '--jq', '.author.login').strip() or None
+    """Lowercase GitHub login of a commit author, from a noreply address or else the commit's
+    author. GitHub logins ignore case; a noreply address may not keep it."""
+    m = NOREPLY.match(email)
+    found = m[1] if m else gh('api', f'repos/{repo}/commits/{sha}', '--jq', '.author.login')
+    return found.strip().lower() or None
 
 
 def record():
@@ -312,7 +313,7 @@ def main():
         repo, _, n = ref.rpartition('#')
         repo = repo or args.repo
         item = json.loads(gh('issue', 'view', n, '-R', repo, '--json', 'author,title'))
-        key = item['author']['login']
+        key = item['author']['login'].lower()
         people.setdefault(key, {**record(), 'login': key})['items'].append(
             f'{repo}#{n} {item["title"]}'
         )
@@ -322,7 +323,7 @@ def main():
             p['last_repo_commit'] = max(
                 p['last_repo_commit'], last_repo_commit(args.repo, key, since, until)
             )
-    owner = pr['author']['login']
+    owner = pr['author']['login'].lower()
     out = []
     for p in people.values():
         p.pop('sha')

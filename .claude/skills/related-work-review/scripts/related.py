@@ -19,9 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 ITEM = 'number title body url author{login} updatedAt'
-PR_FIELDS = (
-    f'{ITEM} isDraft headRefName headRefOid changedFiles files(first:100){{nodes{{path}}}}'
-)
+PR_FIELDS = f'{ITEM} isDraft headRefName headRefOid changedFiles files(first:100){{nodes{{path changeType}}}}'
 LIST = """query($owner:String!,$name:String!,$cursor:String){repository(owner:$owner,name:$name){
  %s(%s,first:50,after:$cursor){pageInfo{hasNextPage endCursor} nodes{%s}}}}"""
 NEWEST_MERGED = 'states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}'
@@ -92,7 +90,8 @@ def pr_diff(repo, number, sha, cache):
         try:
             path.write_text(gh('pr', 'diff', str(number), '-R', repo))
         except subprocess.CalledProcessError as e:
-            NOT_READ[f'{repo}#{number}'] = f'diff: {e.stderr.strip().splitlines()[0]}'
+            reason = e.stderr.strip() or f'gh exit status {e.returncode}'
+            NOT_READ[f'{repo}#{number}'] = f'diff: {reason.splitlines()[0]}'
             return []
     return path.read_text().splitlines()
 
@@ -110,14 +109,20 @@ def scope(stack, code):
         stack.append((indent, m[1]))
 
 
+def short_name(term):
+    return term.split('::')[1].split('.')[-1]
+
+
 def diff_terms(repo, number, sha, cache):
-    """{'path::name'} of the innermost definitions holding changed lines, and of changed
-    config fields. Only definitions seen in the hunk or its header count; the base and head
-    sides keep their own definitions."""
-    terms, current, sides = set(), '', ([], [])
+    """{'path::Qualified.name'} of the innermost definitions holding changed lines, and of
+    changed config fields, under the base and the head path of the file. Only definitions seen
+    in the hunk or its header count; the base and head sides keep their own definitions."""
+    terms, paths, sides = set(), set(), ([], [])
     for line in pr_diff(repo, number, sha, cache):
+        if line.startswith('--- '):
+            paths, sides = set(), ([], [])
         if line.startswith(('--- a/', '+++ b/')):
-            current, sides = line[6:], ([], [])
+            paths.add(line[6:])
         elif line.startswith('@@'):
             sides = ([], [])
             for side in sides:
@@ -126,23 +131,27 @@ def diff_terms(repo, number, sha, cache):
             stack = sides[line[0] == '+']
             for side in sides if line[0] == ' ' else [stack]:
                 scope(side, line[1:])
-            field = '/config/' in current and CONFIG_FIELD.match(line)
-            if line[0] != ' ' and (name := field and field[1] or stack and stack[-1][1]):
-                terms.add(f'{current}::{name}')
-    return {t for t in terms if not t.split('::')[1].startswith('test_')}
+            field = any('/config/' in p for p in paths) and CONFIG_FIELD.match(line)
+            if line[0] != ' ' and (name := field and field[1] or '.'.join(n for _, n in stack)):
+                terms |= {f'{p}::{name}' for p in paths}
+    return {t for t in terms if not short_name(t).startswith('test_')}
 
 
 def pr_files(repo, pr):
-    """Paths a PR changes; past the 100 that the GraphQL query returns, from the REST API."""
-    if pr['changedFiles'] <= len(pr['files']['nodes']):
-        return [f['path'] for f in pr['files']['nodes']]
+    """Paths a PR changes, and the earlier path of each renamed file. The GraphQL list holds
+    100 files and no earlier paths; past that, or with a rename, the REST API gives them."""
+    nodes = pr['files']['nodes']
+    if pr['changedFiles'] <= len(nodes) and all(n['changeType'] != 'RENAMED' for n in nodes):
+        return [n['path'] for n in nodes]
     url = f'repos/{repo}/pulls/{pr["number"]}/files?per_page=100'
-    paths = gh('api', '--paginate', url, '--jq', '.[].filename').splitlines()
-    if len(paths) < pr['changedFiles']:
+    listed = [f for page in json.loads(gh('api', '--paginate', '--slurp', url)) for f in page]
+    if len(listed) < pr['changedFiles']:
         NOT_READ[f'{repo}#{pr["number"]}'] = (
-            f'files: {len(paths)} of {pr["changedFiles"]} listed'
+            f'files: {len(listed)} of {pr["changedFiles"]} listed'
         )
-    return paths
+    return [
+        path for f in listed for path in (f['filename'], f.get('previous_filename')) if path
+    ]
 
 
 def refs(text, repo):
@@ -182,7 +191,7 @@ def subject_terms(repo, number, cache):
     linked |= {
         (repo, int(n)) for n in re.findall(r'(?<![\w.])(\d{2,5})(?![\w.])', subj['headRefName'])
     }
-    return subj, files, defs, {d.split('::')[1] for d in defs}, linked
+    return subj, files, defs, {short_name(d) for d in defs}, linked
 
 
 def why_related(item, args, subject):
