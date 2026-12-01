@@ -80,6 +80,17 @@ def test_first_added_none_after_class_rename(people, repo):
     assert people.first_added(str(repo), head, 'm.py', 'C.run')[1] == 'Carol C'
 
 
+def test_first_added_none_after_class_and_file_rename(people, repo):
+    """As after a class rename, also when the commit that adds C.run renames the file."""
+    pad = 'x = 1\n' * 20
+    _commit(repo, {'old.py': A_RUN + pad}, ALICE, 1)
+    b_run = A_RUN.replace('class A', 'class B') + pad
+    _commit(repo, {'old.py': b_run}, BOB, 2)
+    c_run = b_run + B_RUN.replace('class B', 'class C')
+    head = _commit(repo, {'new.py': c_run}, CAROL, 3, moves=[('old.py', 'new.py')])
+    assert people.first_added(str(repo), head, 'new.py', 'B.run') is None
+
+
 def test_first_added_non_ascii_path(people, repo):
     """A function in a file with a non-ASCII name is credited to its author."""
     head = _commit(repo, {'modèle.py': A_RUN}, ALICE, 1)

@@ -112,16 +112,20 @@ def scope(stack, code):
 
 def diff_terms(repo, number, sha, cache):
     """{'path::name'} of the innermost definitions holding changed lines, and of changed
-    config fields. Only definitions seen in the hunk or its header count."""
-    terms, current, stack = set(), '', []
+    config fields. Only definitions seen in the hunk or its header count; the base and head
+    sides keep their own definitions."""
+    terms, current, sides = set(), '', ([], [])
     for line in pr_diff(repo, number, sha, cache):
         if line.startswith(('--- a/', '+++ b/')):
-            current, stack = line[6:], []
+            current, sides = line[6:], ([], [])
         elif line.startswith('@@'):
-            stack = []
-            scope(stack, line.split('@@')[-1][1:])
+            sides = ([], [])
+            for side in sides:
+                scope(side, line.split('@@')[-1][1:])
         elif line and line[0] in ' +-':
-            scope(stack, line[1:])
+            stack = sides[line[0] == '+']
+            for side in sides if line[0] == ' ' else [stack]:
+                scope(side, line[1:])
             field = '/config/' in current and CONFIG_FIELD.match(line)
             if line[0] != ' ' and (name := field and field[1] or stack and stack[-1][1]):
                 terms.add(f'{current}::{name}')

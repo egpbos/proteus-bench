@@ -129,7 +129,7 @@ def first_added(clone, head, path, name):
         'log',
         head,
         '--follow',
-        '--name-only',
+        '--name-status',
         '--format=%x00%H%x09%ae%x09%an%x09%as',
         '-S',
         needle,
@@ -137,11 +137,12 @@ def first_added(clone, head, path, name):
         path,
     )
     for entry in reversed(log.split('\0')[1:]):
-        meta, *names = filter(None, entry.splitlines())
+        meta, *changes = filter(None, entry.splitlines())
         sha, email, author, date = meta.split('\t')
+        paths = changes[-1].split('\t')
         defines = [
-            any(s[2] == name for s in functions(source(clone, rev, names[-1])))
-            for rev in (sha, f'{sha}^')
+            any(s[2] == name for s in functions(source(clone, rev, at)))
+            for rev, at in ((sha, paths[-1]), (f'{sha}^', paths[1]))
         ]
         if defines[0]:
             return None if defines[1] else (email.lower(), author, sha, date)

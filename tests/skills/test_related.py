@@ -1,8 +1,8 @@
 """Tests for the related-work skill's related.py, with GitHub replaced by stubs.
 
 Contract clauses: diff_terms credits a changed line to the innermost definition from the
-hunk header or an earlier def, a statement at the indent of a def or less ends it while a
-comment or a closing bracket does not, config fields count as terms and test functions do
+hunk header or an earlier def, a statement at the indent of a def or less ends it on its own
+side of the diff while a comment or a closing bracket does not, config fields count as terms and test functions do
 not; pr_files uses the GraphQL file list unless the PR changes more files than it holds, and
 records a list that stays short; refs reads qualified, URL and bare
 references; mentions needs word boundaries; each why_related reason fires only on its own
@@ -75,6 +75,21 @@ def test_diff_terms_class_attribute_after_method(related, monkeypatch):
 +    timeout = 2
 """
     assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model'}
+
+
+def test_diff_terms_sides_keep_own_definitions(related, monkeypatch):
+    """A deleted class attribute does not end the method that an added line extends."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -1,4 +1,5 @@
+ class Model:
+     def solve(self):
+         self.compute()
+-    timeout = 1
++        self.ready = True
++    timeout = 2
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model', f'{SOLVER}::solve'}
 
 
 def test_diff_terms_signature_close_keeps_function(related, monkeypatch):
