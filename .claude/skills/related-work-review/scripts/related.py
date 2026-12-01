@@ -30,14 +30,13 @@ SUBJECT = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner
  ... on PullRequest{%s state mergedAt closingIssuesReferences(first:20){nodes{number}}
  commits(first:100){nodes{commit{message}}}}}}}""" % (ITEM, PR_FIELDS)  # noqa: UP031
 DEF = re.compile(r'^\s*(?:async\s+)?(?:def|class)\s+(\w+)')
-TOP_LEVEL = re.compile(r'^[^\s#]')
 CONFIG_FIELD = re.compile(r'^[+-]\s*(\w+)\s*:\s*[\w\[]')
 REF = re.compile(
     r'(?:github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/|([\w.-]+/[\w.-]+)#|(?<![\w/])#)(\d+)'
 )
 IDENTIFIER = re.compile(r'[a-z][A-Z]|[A-Za-z0-9]_[A-Za-z]|\w\.\w')
 PATH = re.compile(r'[\w./-]+\.(?:py|toml|jl|f90|sh|md|ya?ml)\b')
-UNREAD_DIFFS = {}
+NOT_READ = {}
 CACHE_AGE_S = 3600
 
 
@@ -93,26 +92,38 @@ def pr_diff(repo, number, sha, cache):
         try:
             path.write_text(gh('pr', 'diff', str(number), '-R', repo))
         except subprocess.CalledProcessError as e:
-            UNREAD_DIFFS[f'{repo}#{number}'] = e.stderr.strip().splitlines()[0]
+            NOT_READ[f'{repo}#{number}'] = f'diff: {e.stderr.strip().splitlines()[0]}'
             return []
     return path.read_text().splitlines()
 
 
+def scope(stack, code):
+    """Update the stack of (indent, name) of the definitions that hold a line of code.
+    Comments and lines that close brackets do not end a definition."""
+    text = code.lstrip()
+    if not text or text[0] in '#)]}':
+        return
+    indent = len(code) - len(text)
+    while stack and indent <= stack[-1][0]:
+        stack.pop()
+    if m := DEF.match(code):
+        stack.append((indent, m[1]))
+
+
 def diff_terms(repo, number, sha, cache):
-    """{'path::name'} of the functions holding changed lines, and of changed config fields."""
-    terms, current, enclosing = set(), '', None
+    """{'path::name'} of the innermost definitions holding changed lines, and of changed
+    config fields. Only definitions seen in the hunk or its header count."""
+    terms, current, stack = set(), '', []
     for line in pr_diff(repo, number, sha, cache):
         if line.startswith(('--- a/', '+++ b/')):
-            current, enclosing = line[6:], None
+            current, stack = line[6:], []
         elif line.startswith('@@'):
-            enclosing = (m := DEF.match(line.split('@@')[-1])) and m[1]
+            stack = []
+            scope(stack, line.split('@@')[-1][1:])
         elif line and line[0] in ' +-':
-            if m := DEF.match(line[1:]):
-                enclosing = m[1]
-            elif TOP_LEVEL.match(line[1:]):
-                enclosing = None
+            scope(stack, line[1:])
             field = '/config/' in current and CONFIG_FIELD.match(line)
-            if line[0] != ' ' and (name := field and field[1] or enclosing):
+            if line[0] != ' ' and (name := field and field[1] or stack and stack[-1][1]):
                 terms.add(f'{current}::{name}')
     return {t for t in terms if not t.split('::')[1].startswith('test_')}
 
@@ -122,7 +133,12 @@ def pr_files(repo, pr):
     if pr['changedFiles'] <= len(pr['files']['nodes']):
         return [f['path'] for f in pr['files']['nodes']]
     url = f'repos/{repo}/pulls/{pr["number"]}/files?per_page=100'
-    return gh('api', '--paginate', url, '--jq', '.[].filename').splitlines()
+    paths = gh('api', '--paginate', url, '--jq', '.[].filename').splitlines()
+    if len(paths) < pr['changedFiles']:
+        NOT_READ[f'{repo}#{pr["number"]}'] = (
+            f'files: {len(paths)} of {pr["changedFiles"]} listed'
+        )
+    return paths
 
 
 def refs(text, repo):
@@ -202,8 +218,8 @@ def print_brief(candidates):
         print(
             f'{c["repo"]}#{c["number"]} {c["kind"]} {state} @{c["author"]}: {c["title"]} | {why}'
         )
-    for item, error in UNREAD_DIFFS.items():
-        print(f'{item}: diff not read ({error})')
+    for item, note in NOT_READ.items():
+        print(f'{item}: not read in full ({note})')
 
 
 def main():
@@ -269,7 +285,7 @@ def main():
     if args.brief:
         print_brief(out)
     else:
-        report = {'subject': subject, 'candidates': out, 'unread_diffs': UNREAD_DIFFS}
+        report = {'subject': subject, 'candidates': out, 'not_read': NOT_READ}
         json.dump(report, sys.stdout, indent=1)
 
 

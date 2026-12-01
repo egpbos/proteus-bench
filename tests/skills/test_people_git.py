@@ -1,8 +1,10 @@
 """Tests for the related-work skill's people.py against small local git repositories.
 
 Contract clauses: changed_lines keys each file by its base and head path, so a renamed file
-is read at both; first_added credits the qualified function, not the first function of the
-same short name, also over a rename, and gives None when no commit defines it; collect finds
+is read at both, also for names with a space or non-ASCII letters; first_added credits the
+commit that introduced the qualified function, not the first function of the same short
+name, also over a rename and in a non-ASCII path, and gives None when no commit that adds
+`def name(` introduced it; collect finds
 a function the PR changes in a renamed file and counts one commit to several changed files
 once.
 """
@@ -67,6 +69,23 @@ def test_first_added_qualified_name(people, repo):
     assert people.first_added(str(repo), head, 'm.py', 'C.run') is None
 
 
+def test_first_added_none_after_class_rename(people, repo):
+    """B.run made by renaming class A is not credited to Carol, whose later C.run adds the
+    next `def run(`; the history does not show who introduced B.run."""
+    _commit(repo, {'m.py': A_RUN}, ALICE, 1)
+    _commit(repo, {'m.py': A_RUN.replace('class A', 'class B')}, BOB, 2)
+    c_run = A_RUN.replace('class A', 'class B') + B_RUN.replace('class B', 'class C')
+    head = _commit(repo, {'m.py': c_run}, CAROL, 3)
+    assert people.first_added(str(repo), head, 'm.py', 'B.run') is None
+    assert people.first_added(str(repo), head, 'm.py', 'C.run')[1] == 'Carol C'
+
+
+def test_first_added_non_ascii_path(people, repo):
+    """A function in a file with a non-ASCII name is credited to its author."""
+    head = _commit(repo, {'modèle.py': A_RUN}, ALICE, 1)
+    assert people.first_added(str(repo), head, 'modèle.py', 'A.run')[1] == 'Alice A'
+
+
 def test_first_added_over_rename(people, repo):
     """A function first added before its file was renamed is credited to its author."""
     _commit(repo, {'old.py': A_RUN + '\n' + 'x = 1\n' * 20}, ALICE, 1)
@@ -75,14 +94,18 @@ def test_first_added_over_rename(people, repo):
 
 
 def test_changed_lines_keys_rename_and_added_file(people, repo):
-    """A renamed and edited file is keyed by both paths; an added file by its path twice."""
+    """A renamed and edited file is keyed by both paths, an added file by its path twice, and
+    names with a space or a non-ASCII letter are read as they are."""
     body = 'def f():\n' + ''.join(f'    x{i} = {i}\n' for i in range(20))
-    base = _commit(repo, {'old.py': body}, ALICE, 1)
+    base = _commit(repo, {'old.py': body, 'my file.py': 'a = 1\n'}, ALICE, 1)
     edited = body.replace('    x5 = 5\n', '    x5 = 5\n    y = 0\n')
     _git(repo, 'mv', 'old.py', 'new.py')
-    head = _commit(repo, {'new.py': edited, 'added.py': 'z = 1\n'}, BOB, 2)
-    out = people.changed_lines(str(repo), base, head)
-    assert dict(out) == {('old.py', 'new.py'): ([], [8]), ('added.py', 'added.py'): ([], [1])}
+    head = _commit(repo, {'new.py': edited, 'my file.py': 'a = 2\n', 'é.py': 'z = 1\n'}, BOB, 2)
+    assert dict(people.changed_lines(str(repo), base, head)) == {
+        ('old.py', 'new.py'): ([], [8]),
+        ('my file.py', 'my file.py'): ([1], [1]),
+        ('é.py', 'é.py'): ([], [1]),
+    }
 
 
 def test_collect_renamed_file_and_unique_commits(people, repo):

@@ -25,7 +25,7 @@ python3 -I SKILL_DIR/scripts/related.py OWNER/REPO --terms PATH FUNCTION CONFIG_
 ```
 
 - **Subject.** Give the issue number when there is one. For a change without an issue, name the files, functions and config keys you expect to change. When an issue names no code, find what it is about and add `--terms`. Leave out names that appear almost everywhere (`hf_row`, `config`): they match most PRs.
-- **Output.** One line per open PR, open issue, or PR merged in the last 14 days (`--merged-days`), with the reasons it matched. A `diff not read` line means GitHub refused that PR's diff (over 20 000 lines); if its title is close, check its file list.
+- **Output.** One line per open PR, open issue, or PR merged in the last 14 days (`--merged-days`), with the reasons it matched. A `not read in full` line names a PR whose diff GitHub refused (over 20 000 lines) or whose file list GitHub cut off (over 3000 files); if its title is close, check that PR by hand.
 - **Judge.** Read the titles. Open a body (`gh pr view N -R OWNER/REPO --json body`) only when the title or the reasons suggest the same job. Give each candidate you keep one relation:
   - already done: a merged or open PR does the job;
   - in progress: an open PR, or an issue someone is assigned to, covers part of it;
@@ -53,7 +53,7 @@ Merged PRs are left out here: the before-work check covers them, and GitHub repo
 - `changes_lines_naming`: an open PR's changed lines name a term (issue or planned-change subjects only);
 - `mentions`: its title or body names a touched path or identifier.
 
-It also returns the subject's own terms and links, and `unread_diffs`. Closed linked items are not candidates; look up the subject's `linked` list with `gh issue view` and `gh pr view` when the report needs their state.
+It also returns the subject's own terms and links, and `not_read`. Closed linked items are not candidates; look up the subject's `linked` list with `gh issue view` and `gh pr view` when the report needs their state.
 
 ### Step 2: Deterministic checks
 

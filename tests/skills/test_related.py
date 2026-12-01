@@ -1,9 +1,10 @@
 """Tests for the related-work skill's related.py, with GitHub replaced by stubs.
 
-Contract clauses: diff_terms credits a changed line to the enclosing function from the hunk
-header or an earlier def, a top-level statement ends that function and a column-0 comment
-does not, config fields count as terms and test functions do not; pr_files uses the GraphQL
-file list unless the PR changes more files than it holds; refs reads qualified, URL and bare
+Contract clauses: diff_terms credits a changed line to the innermost definition from the
+hunk header or an earlier def, a statement at the indent of a def or less ends it while a
+comment or a closing bracket does not, config fields count as terms and test functions do
+not; pr_files uses the GraphQL file list unless the PR changes more files than it holds, and
+records a list that stays short; refs reads qualified, URL and bare
 references; mentions needs word boundaries; each why_related reason fires only on its own
 evidence; repo_items keeps open items and PRs merged in the window, and stops paging merged
 PRs once a page ends before the window.
@@ -62,6 +63,34 @@ def test_diff_terms_top_level_statement_ends_function(related, monkeypatch):
     assert _terms(related, monkeypatch, diff) == set()
 
 
+def test_diff_terms_class_attribute_after_method(related, monkeypatch):
+    """A class attribute after a method belongs to the class, not to the method."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -1,4 +1,4 @@
+ class Model:
+     def solve(self):
+         return 1
+-    timeout = 1
++    timeout = 2
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::Model'}
+
+
+def test_diff_terms_signature_close_keeps_function(related, monkeypatch):
+    """The closing line of a multi-line signature does not end the function."""
+    diff = f"""--- a/{SOLVER}
++++ b/{SOLVER}
+@@ -1,5 +1,5 @@
+ def solve(
+     x,
+ ):
+-    return x
++    return 2 * x
+"""
+    assert _terms(related, monkeypatch, diff) == {f'{SOLVER}::solve'}
+
+
 def test_diff_terms_column_zero_comment_keeps_function(related, monkeypatch):
     """A comment at column 0 inside a function does not end it."""
     diff = f"""--- a/{SOLVER}
@@ -108,9 +137,17 @@ def test_pr_files_pages_past_graphql_limit(related, monkeypatch):
     """A PR with more changed files than listed is read from the paginated REST API."""
     calls = []
     monkeypatch.setattr(related, 'gh', lambda *a: calls.append(a) or 'a.py\nz z.py\n')
-    assert related.pr_files('o/r', _pr(['a.py'], 101)) == ['a.py', 'z z.py']
+    assert related.pr_files('o/r', _pr(['a.py'], 2)) == ['a.py', 'z z.py']
     assert calls[0][:2] == ('api', '--paginate')
     assert 'repos/o/r/pulls/9/files' in calls[0][2]
+    assert related.NOT_READ == {}
+
+
+def test_pr_files_records_short_rest_list(related, monkeypatch):
+    """A REST list shorter than the changed-file count is recorded, not passed off as whole."""
+    monkeypatch.setattr(related, 'gh', lambda *a: 'a.py\nb.py\n')
+    assert related.pr_files('o/r', _pr(['a.py'], 3500)) == ['a.py', 'b.py']
+    assert related.NOT_READ == {'o/r#9': 'files: 2 of 3500 listed'}
 
 
 def test_refs_reads_qualified_url_and_bare(related):

@@ -27,7 +27,10 @@ NOREPLY = re.compile(r'^(?:\d+\+)?([\w-]+)@users\.noreply\.github\.com$')
 
 def git(clone, *args):
     return subprocess.run(
-        ['git', '-C', clone, *args], capture_output=True, text=True, check=True
+        ['git', '-C', clone, '-c', 'core.quotePath=false', *args],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
 
 
@@ -41,12 +44,11 @@ def changed_lines(clone, base, head):
 
     An added file has its head path twice, a deleted file its base path twice."""
     out, old_path = defaultdict(lambda: ([], [])), None
-    diff = git(clone, '-c', 'core.quotePath=false', 'diff', '-U0', '--find-renames', base, head)
-    for line in diff.splitlines():
+    for line in git(clone, 'diff', '-U0', '--find-renames', base, head).splitlines():
         if line.startswith('--- '):
-            old_path = line[6:] if line.startswith('--- a/') else None
+            old_path = line[6:].rstrip('\t') if line.startswith('--- a/') else None
         elif line.startswith('+++ '):
-            new_path = line[6:] if line.startswith('+++ b/') else old_path
+            new_path = line[6:].rstrip('\t') if line.startswith('+++ b/') else old_path
             paths = (old_path or new_path, new_path)
         elif m := HUNK.match(line):
             old, new = int(m[1]), int(m[3])
@@ -119,8 +121,8 @@ def blame(clone, rev, path, lines):
 
 
 def first_added(clone, head, path, name):
-    """(email, name, sha, date) of the oldest commit whose version of path, followed over
-    renames, defines the qualified name; None when no commit that adds `def name(` does."""
+    """(email, name, sha, date) of the commit that introduced the qualified name in path,
+    followed over renames; None when the commits that add `def name(` do not show one."""
     needle = f'def {name.rsplit(".", 1)[-1]}('
     log = git(
         clone,
@@ -137,8 +139,12 @@ def first_added(clone, head, path, name):
     for entry in reversed(log.split('\0')[1:]):
         meta, *names = filter(None, entry.splitlines())
         sha, email, author, date = meta.split('\t')
-        if any(s[2] == name for s in functions(source(clone, sha, names[-1]))):
-            return email.lower(), author, sha, date
+        defines = [
+            any(s[2] == name for s in functions(source(clone, rev, names[-1])))
+            for rev in (sha, f'{sha}^')
+        ]
+        if defines[0]:
+            return None if defines[1] else (email.lower(), author, sha, date)
     return None
 
 
