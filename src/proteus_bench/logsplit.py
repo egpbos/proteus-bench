@@ -40,9 +40,8 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, used
     only when no folder of that case name holds its own logs and only when it holds a
     PROTEUS header or timing line, so other modules' logs are left out. A copy is named
-    by its stem, and copies that share a stem, such as a ``stdout.log`` in every run
-    folder, by their folders. Raises ValueError when two folders, or two copies, give
-    one case name.
+    by its ``case_folder``. Raises ValueError when two folders, or two copies of a case
+    without folder logs, give one case name.
     """
     found = [
         Path(os.path.abspath(f))
@@ -64,11 +63,8 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     copies: dict[str, list[Path]] = {}
     for file in files:
         if file.parent not in own and file.stem not in cases and _holds_proteus_lines(file):
-            copies.setdefault(file.stem, []).append(file)
-    for stem, logs in copies.items():
-        for log in logs:
-            _add(cases, stem if len(logs) == 1 else log.parent.name, [log])
-    return dict(sorted(cases.items()))
+            _add(copies, case_folder(file).name, [file])
+    return dict(sorted((copies | cases).items()))
 
 
 def _holds_proteus_lines(log: Path) -> bool:
@@ -180,14 +176,9 @@ def _notes(i: int, segment: dict) -> list[str]:
     return found
 
 
-def case_folder(logs: list[Path], name: str) -> Path:
-    """The folder holding ``proteus_NN.log`` or a copy named after it, else
-    ``<grid>/<case>`` for a grid's ``logs/<case>.log``.
-    """
-    log = logs[0]
-    if OWN_LOG.fullmatch(log.name) or log.parent.name == name:
-        return log.parent
-    return log.parent.parent / log.stem
+def case_folder(log: Path) -> Path:
+    """``<grid>/<case>`` for a grid's ``logs/<case>.log``, else the folder the log is in."""
+    return log.parent.parent / log.stem if log.parent.name == 'logs' else log.parent
 
 
 def status_code(folder: Path) -> int | None:
@@ -233,7 +224,7 @@ def case_row(name: str, logs: list[Path]) -> tuple[dict, list[dict]]:
     if unlogged is not None:
         seconds[UNLOGGED] = round(unlogged, 3)
     total_s = round(sum(seconds.values()), 3)
-    folder = case_folder(logs, name)
+    folder = case_folder(logs[0])
     sim_yr = simulated_time_yr(folder)
     if sim_yr is None:
         notes.append('no complete row in runtime_helpfile.csv, so no simulated time')
