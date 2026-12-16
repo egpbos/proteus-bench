@@ -13,11 +13,12 @@ follow the reader's light or dark preference. Design discussion:
 
 ## Quick start
 
-Install proteus-bench in an environment of its own, with Python 3.11 or newer
-(the `python3` of macOS is 3.9):
+Install proteus-bench in an environment of its own. It needs Python 3.11 or
+newer, so use such a Python's command (here `python3.12`; the `python3` of macOS
+is 3.9):
 
 ```bash
-python3 -m venv ~/.venvs/proteus-bench
+python3.12 -m venv ~/.venvs/proteus-bench
 ~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
 ```
 
