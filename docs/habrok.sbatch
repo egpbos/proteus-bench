@@ -11,7 +11,7 @@ set -euo pipefail
 # A batch shell does not source ~/.bashrc, so set up the PROTEUS environment here, as in
 # run_proteus.sh of the PROTEUS Habrok guide. For a pixi install, replace the two conda
 # lines with this one:
-#   cd ~/PROTEUS && source .proteus-env.sh && eval "$(~/.pixi/bin/pixi shell-hook)"
+#   cd path/to/PROTEUS && source .proteus-env.sh && eval "$(~/.pixi/bin/pixi shell-hook)"
 module purge
 module load netCDF-Fortran libarchive
 eval "$(conda shell.bash hook)"

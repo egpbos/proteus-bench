@@ -9,7 +9,7 @@ with conda or with pixi.
    environment with its Python (the system `python3` is too old):
 
     ```bash
-    conda activate proteus  # pixi: cd ~/PROTEUS && source .proteus-env.sh && eval "$(~/.pixi/bin/pixi shell-hook)"
+    conda activate proteus  # pixi: cd path/to/PROTEUS && source .proteus-env.sh && eval "$(~/.pixi/bin/pixi shell-hook)"
     python -m venv ~/.venvs/proteus-bench
     ~/.venvs/proteus-bench/bin/pip install -U "pip>=26.2.2" "certifi>=2026.10.19"
     ~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
@@ -51,9 +51,11 @@ with conda or with pixi.
     `gh auth setup-git`.
 
 If the default suite stops with "SOCRATES is out of date" or AGNI fails to precompile,
-AGNI was built against another SOCRATES (`RAD_DIR` is kept in its Julia cache). Rebuild
-it in the PROTEUS folder with `bash tools/get_agni.sh 0`, with the environment of step 1
-loaded.
+load the environment of step 1 and run `proteus doctor` in the PROTEUS folder. AGNI keeps
+the `RAD_DIR` it was built with in its Julia cache. If doctor reports the SOCRATES of
+`RAD_DIR` at its pin, AGNI was built against another one: rebuild it with
+`bash tools/get_agni.sh 0`. If not, update SOCRATES first with `bash tools/get_socrates.sh`,
+then rebuild AGNI.
 
 All runs use the machine label `habrok`. The record names the CPU model of the node, and
 the dashboard keeps a series per CPU model. Keep the PROTEUS checkout clean:
