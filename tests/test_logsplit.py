@@ -137,6 +137,13 @@ def test_find_cases_drops_copies_of_a_case_with_its_own_logs(tmp_path):
     assert logsplit.find_cases([tmp_path]) == {'run_a': [own]}
 
 
+def test_find_cases_keeps_a_copy_whose_file_name_is_another_case(tmp_path):
+    """A case named stdout in another grid does not hide run_b's stdout.log, the case run_b."""
+    own = write(tmp_path / 'grid' / 'stdout' / 'proteus_00.log', RUN)
+    copy = write(tmp_path / 'runs' / 'run_b' / 'stdout.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == {'run_b': [copy], 'stdout': [own]}
+
+
 def test_a_run_folder_named_logs_keeps_its_own_metadata(tmp_path):
     """proteus_NN.log in a run folder named logs reads that folder's status, not a sibling's."""
     own = write(tmp_path / 'logs' / 'proteus_00.log', RUN)

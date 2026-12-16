@@ -37,10 +37,10 @@ UNLOGGED = 'unlogged'
 def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     """Case name -> its log files in order, from log files and folders searched for ``*.log``.
 
-    A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, used
-    only when no folder of that case name holds its own logs and only when it holds a
-    PROTEUS header or timing line, so other modules' logs are left out. A copy is named
-    by its ``case_folder``. Raises ValueError when two folders, or two copies of a case
+    A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, named
+    by its ``case_folder``. A copy is used only when it holds a PROTEUS header or timing
+    line, so other modules' logs are left out, and only when no folder of its case name,
+    nor a folder next to its own folder with its file name, holds own logs. Raises ValueError when two folders, or two copies of a case
     without folder logs, give one case name.
     """
     found = [
@@ -63,7 +63,7 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     copies: dict[str, list[Path]] = {}
     for file in files:
         name = case_folder(file).name
-        dropped = file.parent in own or {file.stem, name} & cases.keys()
+        dropped = file.parent in own or name in cases or file.parent.parent / file.stem in own
         if not dropped and _holds_proteus_lines(file):
             _add(copies, name, [file])
     return dict(sorted((copies | cases).items()))
