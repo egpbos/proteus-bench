@@ -13,11 +13,12 @@ follow the reader's light or dark preference. Design discussion:
 
 ## Quick start
 
-Install proteus-bench in an environment of its own:
+Install proteus-bench in an environment of its own, with Python 3.11 or newer
+(the `python3` of macOS is 3.9):
 
 ```bash
 python3 -m venv ~/.venvs/proteus-bench
-~/.venvs/proteus-bench/bin/pip install "proteus-bench @ git+https://github.com/egpbos/proteus-bench"
+~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
 ```
 
 Split the time of PROTEUS runs you already have by module, from their logs
@@ -42,15 +43,12 @@ Each run writes `bench-runs/<run_id>/record.json`; "Publishing" puts it on the
 
 ## Installation
 
-One environment of its own is enough: `run` finds PROTEUS through the `proteus`
-command on PATH and reads that environment from outside. The bare package also
-works inside the PROTEUS environment (its only dependency is the small
-`tomli-w`), as the Benchmark workflow does it. The extras add what the other
-commands need:
-
-```bash
-~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
-```
+One environment of its own, as in the quick start, is enough: `run` finds
+PROTEUS through the `proteus` command on PATH and reads that environment from
+outside. The sections below write `proteus-bench` for
+`~/.venvs/proteus-bench/bin/proteus-bench`. The bare package, without extras,
+also works inside the PROTEUS environment (its only dependency is the small
+`tomli-w`), as the Benchmark workflow does it.
 
 `analysis` (asv's step detector) is needed by `analyse` and the dashboard
 build; `report` (Jinja2, Plotly and proteus-plotly, the PROTEUS Plotly theme) by
