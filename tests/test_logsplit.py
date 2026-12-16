@@ -145,9 +145,12 @@ def test_find_cases_keeps_a_copy_whose_file_name_is_another_case(tmp_path):
 
 
 def test_a_run_folder_named_logs_keeps_its_own_metadata(tmp_path):
-    """proteus_NN.log in a run folder named logs reads that folder's status, not a sibling's."""
+    """A run folder named logs is one case, its terminal.log no case of its own, and its row
+    reads that folder's status, not a sibling's."""
     own = write(tmp_path / 'logs' / 'proteus_00.log', RUN)
+    write(tmp_path / 'logs' / 'terminal.log', RUN)
     write(tmp_path / 'logs' / 'status', ['10\n'])
+    assert logsplit.find_cases([tmp_path]) == {'logs': [own]}
     assert logsplit.case_row('logs', [own])[0]['status'] == 10
 
 
