@@ -54,7 +54,7 @@ If the default suite stops with "SOCRATES is out of date" or AGNI fails to preco
 load the environment of step 1 and run `proteus doctor` in the PROTEUS folder. AGNI keeps
 the `RAD_DIR` it was built with in its Julia cache. If doctor reports the SOCRATES of
 `RAD_DIR` at its pin, AGNI was built against another one: rebuild it with
-`bash tools/get_agni.sh 0`. If not, update SOCRATES first with `bash tools/get_socrates.sh`,
+`bash tools/get_agni.sh 0`. If not, update SOCRATES first with `bash tools/get_socrates.sh "$RAD_DIR"`,
 then rebuild AGNI.
 
 All runs use the machine label `habrok`. The record names the CPU model of the node, and
