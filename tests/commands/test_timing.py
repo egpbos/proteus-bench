@@ -2,7 +2,7 @@
 
 Contract clauses: the command reads a grid folder's cases and writes cases.csv,
 spans.csv and summary.csv, an empty cell where a case lacks a span, and one line
-naming the cases, the noted ones and the three largest spread shares; a fake
+naming the cases, the noted ones and the three largest shares of the time; a fake
 PROTEUS run is read with its clock and simulated time; log files without a PROTEUS
 header or timing line are no case; columns are ordered by phase, then by summed
 time, unlogged last and only when a case has it; no case at all, or a non-empty
@@ -82,9 +82,10 @@ def test_writes_the_tables(grid, tmp_path, capsys):
     assert float(summary['loop.interior']['corr']) == pytest.approx(1.0, abs=1e-4)
     assert float(summary['init.structure']['spread_share']) == pytest.approx(0.0, abs=TOL)
     assert len(read(out / 'spans.csv')) == 4 + 1 + 4
+    # Of the 704 s in both cases: interior 540 s, atmos 100 s, first atmos 2 x 20 s
     assert capsys.readouterr().out == (
-        f'{out}: 2 cases, 1 with notes; largest spread shares: '
-        'loop.interior 0.92, loop.atmos 0.08, init.structure 0.00\n'
+        f'{out}: 2 cases, 1 with notes; largest shares: '
+        'loop.interior 0.77, loop.atmos 0.14, first.atmos 0.06\n'
     )
 
 

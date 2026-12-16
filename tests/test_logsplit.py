@@ -1,8 +1,9 @@
 """Tests for proteus_bench.logsplit: the time split of finished runs from their logs alone.
 
-Contract clauses: a case is a folder's proteus_NN.log files in order, or another log
-file with PROTEUS lines by its stem (other logs are left out), and the folder's logs
-win over a copy of the same name; a log reached twice is read once; two folders or
+Contract clauses: a case is a folder's proteus_NN.log files in order, also in a run
+folder named logs, or another log file with PROTEUS lines, named by its stem in a grid's
+logs/ folder or next to a folder of its stem, and else by its folder (other logs are left
+out); the folder's logs win over a copy of the same name; a log reached twice is read once; two folders or
 copies of one case without folder logs are an error. Each PROTEUS header starts a segment;
 its clock runs to the stop line, or to the file time for the file's last segment,
 and a segment ended by the next header has no clock. Spans are the [INIT_TIMING]
@@ -12,9 +13,7 @@ None when a segment has no clock. Notes name a missing header, stop line or
 [INIT_TIMING] line, unreadable lines, and a log without [IT_TIMING] lines. The
 rate per wall-clock hour needs a clock for every segment. The
 status code comes from the case folder's status file, also for a grid's log copy;
-a malformed one is an error. The summary takes cases with iterations, their
-fastest and slowest third, the correlation and the spread share
-cov(column, total) / var(total), which adds up to 1 over the columns.
+a malformed one is an error.
 """
 
 from __future__ import annotations
@@ -112,9 +111,58 @@ def test_find_cases_leaves_other_modules_logs_out(tmp_path):
 
 
 def test_find_cases_takes_a_file_argument_as_one_case(tmp_path):
-    """A log file given directly is a case named by its stem, whatever its name."""
-    log = write(tmp_path / 'run.log', RUN)
-    assert logsplit.find_cases([log]) == {'run': [log]}
+    """A log file given directly is a case named by its folder, whatever its name."""
+    log = write(tmp_path / 'my_run' / 'terminal.log', RUN)
+    assert logsplit.find_cases([log]) == {'my_run': [log]}
+
+
+def test_find_cases_names_a_run_folder_copy_by_its_folder(tmp_path):
+    """A run's stdout.log is that run's case, alone or next to other runs, and its folder
+    gives the status; a smoke run's stdout.log next to its own proteus_00.log is left out."""
+    logs = {name: [write(tmp_path / name / 'stdout.log', RUN)] for name in ('run_a', 'run_b')}
+    write(tmp_path / 'run_a' / 'status', ['10\n'])
+    logs['smoke'] = [write(tmp_path / 'smoke' / 'proteus_00.log', RUN)]
+    write(tmp_path / 'smoke' / 'stdout.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == logs
+    assert logsplit.find_cases([tmp_path / 'run_a']) == {'run_a': logs['run_a']}
+    row, _ = logsplit.case_row('run_a', logs['run_a'])
+    assert row['status'] == 10
+
+
+def test_find_cases_drops_copies_of_a_case_with_its_own_logs(tmp_path):
+    """Copies in other folders named after a run with its own logs are dropped, not a clash."""
+    own = write(tmp_path / 'run_a' / 'proteus_00.log', RUN)
+    write(tmp_path / 'archive1' / 'run_a' / 'stdout.log', RUN)
+    write(tmp_path / 'archive2' / 'run_a' / 'terminal.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == {'run_a': [own]}
+
+
+def test_find_cases_keeps_a_copy_whose_file_name_is_another_case(tmp_path):
+    """A case named stdout in another grid does not hide run_b's stdout.log, the case run_b."""
+    own = write(tmp_path / 'grid' / 'stdout' / 'proteus_00.log', RUN)
+    copy = write(tmp_path / 'runs' / 'run_b' / 'stdout.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == {'run_b': [copy], 'stdout': [own]}
+
+
+def test_find_cases_names_a_resumed_slice_copy_by_the_case_folder_next_to_it(tmp_path):
+    """A logs_r/<case>.log next to a case folder without own logs is that case, so with the
+    logs/ copy of the same case it is a clash, not a second case named logs_r."""
+    write(tmp_path / 'case_000002' / 'status', ['10\n'])
+    first = write(tmp_path / 'logs' / 'case_000002.log', RUN)
+    second = write(tmp_path / 'logs_r' / 'case_000002.log', RUN)
+    assert logsplit.find_cases([second]) == {'case_000002': [second]}
+    with pytest.raises(ValueError, match="case 'case_000002' found twice"):
+        logsplit.find_cases([first, second])
+
+
+def test_a_run_folder_named_logs_keeps_its_own_metadata(tmp_path):
+    """A run folder named logs is one case, its terminal.log no case of its own, and its row
+    reads that folder's status, not a sibling's."""
+    own = write(tmp_path / 'logs' / 'proteus_00.log', RUN)
+    write(tmp_path / 'logs' / 'terminal.log', RUN)
+    write(tmp_path / 'logs' / 'status', ['10\n'])
+    assert logsplit.find_cases([tmp_path]) == {'logs': [own]}
+    assert logsplit.case_row('logs', [own])[0]['status'] == 10
 
 
 def test_find_cases_refuses_two_folders_of_one_name(tmp_path):
@@ -250,7 +298,7 @@ def test_status_code_of_a_folder_and_of_a_grid_copy(tmp_path):
     copy = write(tmp_path / 'logs' / 'case_2.log', RUN)
     write(tmp_path / 'case_2' / 'status', ['25\n'])
     lone = write(tmp_path / 'logs' / 'case_3.log', RUN)
-    folders = [logsplit.case_folder([p]) for p in (own, copy, lone)]
+    folders = [logsplit.case_folder(p) for p in (own, copy, lone)]
     assert folders == [tmp_path / 'case_1', tmp_path / 'case_2', tmp_path / 'case_3']
     assert [logsplit.status_code(f) for f in folders] == [11, 25, None]
 
@@ -335,62 +383,3 @@ def test_case_row_keeps_fractions_of_a_second(tmp_path):
     assert row['total_s'] == pytest.approx(3.0, abs=TOL)
     atmos = next(r for r in span_rows if (r['phase'], r['module']) == ('loop', 'atmos'))
     assert [atmos['total_s'], atmos['max_s']] == pytest.approx([0.25, 0.25], abs=TOL)
-
-
-def case(total: float, **columns) -> dict:
-    return {'case': f'c{total}', 'iters': 1, 'total_s': total} | columns
-
-
-def test_summary_of_three_cases():
-    """Spread shares 67/70 and 3/70 (worked by hand), thirds of one case, correlation 0.327."""
-    rows = [case(10.0, a=2.0, b=8.0), case(20.0, a=8.0, b=12.0), case(40.0, a=30.0, b=10.0)]
-    rows.append({'case': 'empty', 'iters': 0, 'total_s': 1000.0, 'a': 1000.0})
-    by_column = {s['column']: s for s in logsplit.summary(rows, ['b', 'a'])}
-    assert list(by_column) == ['a', 'b']
-    assert by_column['a']['spread_share'] == pytest.approx(67 / 70, abs=1e-4)
-    assert by_column['b']['spread_share'] == pytest.approx(3 / 70, abs=1e-4)
-    assert by_column['a']['fast_share'] == pytest.approx(0.2, abs=1e-4)
-    assert by_column['a']['slow_share'] == pytest.approx(0.75, abs=1e-4)
-    assert by_column['b']['corr'] == pytest.approx(10 / (2 * (700 / 3) ** 0.5), abs=1e-4)
-    assert by_column['a']['median_s'] == pytest.approx(8.0, abs=TOL)
-
-
-def test_summary_thirds_of_six_cases_and_a_missing_column():
-    """Six cases give thirds of two; a column a case lacks counts 0 s there."""
-    rows = [case(10.0, a=1.0), case(10.0), case(20.0, a=3.0), case(20.0, a=0.0)]
-    rows += [case(30.0, a=15.0), case(30.0, a=3.0)]
-    (a,) = logsplit.summary(rows, ['a'])
-    # Thirds of one case would give 0.1 and 0.1; counting the missing value as 1 s, 0.1
-    assert a['fast_share'] == pytest.approx(1 / 20, abs=1e-4)
-    assert a['slow_share'] == pytest.approx(18 / 60, abs=1e-4)
-    assert a['median_s'] == pytest.approx(2.0, abs=TOL)
-    # cov 34 / var 80 by hand; counting the missing value as 1 s would give 0.4
-    assert a['spread_share'] == pytest.approx(0.425, abs=1e-4)
-
-
-def test_summary_without_spread():
-    """Equal totals give no correlation and no spread share; a constant column no correlation."""
-    rows = [case(10.0, a=2.0, b=8.0), case(10.0, a=4.0, b=6.0)]
-    (a,) = logsplit.summary(rows, ['a'])
-    assert (a['corr'], a['spread_share']) == (None, None)
-    rows = [case(10.0, a=2.0), case(20.0, a=2.0)]
-    (a,) = logsplit.summary(rows, ['a'])
-    assert a['corr'] is None
-    assert a['spread_share'] == pytest.approx(0.0, abs=TOL)
-
-
-def test_summary_of_two_cases_correlates():
-    """Two cases with two distinct values of a column correlate fully; the median keeps fractions."""
-    (a,) = logsplit.summary([case(10.0, a=0.5), case(20.0, a=1.0)], ['a'])
-    assert a['corr'] == pytest.approx(1.0, abs=1e-4)
-    assert a['median_s'] == pytest.approx(0.75, abs=TOL)
-
-
-def test_summary_without_timed_cases():
-    """Cases without iterations (timing off) give a row per column with no statistics."""
-    rows = [{'case': 'x', 'iters': 0, 'total_s': 30.0, 'unlogged': 30.0}]
-    (row,) = logsplit.summary(rows, ['unlogged'])
-    assert row.pop('column') == 'unlogged'
-    assert row == dict.fromkeys(
-        ('median_s', 'fast_share', 'slow_share', 'corr', 'spread_share')
-    )

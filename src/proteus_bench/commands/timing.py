@@ -24,7 +24,15 @@ FIELDS = (
     'sim_yr_per_hour',
     'notes',
 )
-SUMMARY_FIELDS = ['column', 'spread_share', 'corr', 'fast_share', 'slow_share', 'median_s']
+SUMMARY_FIELDS = [
+    'column',
+    'share',
+    'spread_share',
+    'corr',
+    'fast_share',
+    'slow_share',
+    'median_s',
+]
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -81,12 +89,6 @@ def main(args: argparse.Namespace) -> int:
     )
     write_csv(args.out / 'summary.csv', SUMMARY_FIELDS, spread)
     noted = sum(bool(r['notes']) for r in rows)
-    top = ', '.join(
-        f'{s["column"]} {s["spread_share"]:.2f}'
-        for s in spread[:3]
-        if s['spread_share'] is not None
-    )
-    print(
-        f'{args.out}: {len(rows)} cases, {noted} with notes; largest spread shares: {top or "n/a"}'
-    )
+    top = ', '.join(f'{s["column"]} {s["share"]:.2f}' for s in spread[:3] if s['share'])
+    print(f'{args.out}: {len(rows)} cases, {noted} with notes; largest shares: {top or "n/a"}')
     return 0

@@ -37,10 +37,11 @@ UNLOGGED = 'unlogged'
 def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     """Case name -> its log files in order, from log files and folders searched for ``*.log``.
 
-    A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, used
-    only when no folder of that case name holds its own logs and only when it holds a
-    PROTEUS header or timing line, so other modules' logs are left out. Raises ValueError
-    when two folders, or two copies of a case without folder logs, give one case name.
+    A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, named
+    by its ``case_folder``. A copy is used only when it holds a PROTEUS header or timing
+    line, so other modules' logs are left out, and only when no folder of its case name
+    holds own logs. Raises ValueError when two folders, or two copies of a case without
+    folder logs, give one case name.
     """
     found = [
         Path(os.path.abspath(f))
@@ -61,8 +62,10 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
         _add(cases, folder.name, logs)
     copies: dict[str, list[Path]] = {}
     for file in files:
-        if file.parent not in own and file.stem not in cases and _holds_proteus_lines(file):
-            _add(copies, file.stem, [file])
+        name = case_folder(file).name
+        dropped = file.parent in own or name in cases
+        if not dropped and _holds_proteus_lines(file):
+            _add(copies, name, [file])
     return dict(sorted((copies | cases).items()))
 
 
@@ -175,10 +178,14 @@ def _notes(i: int, segment: dict) -> list[str]:
     return found
 
 
-def case_folder(logs: list[Path]) -> Path:
-    """The folder holding ``proteus_NN.log``, or ``<grid>/<case>`` for ``logs/<case>.log``."""
-    log = logs[0]
-    return log.parent if OWN_LOG.fullmatch(log.name) else log.parent.parent / log.stem
+def case_folder(log: Path) -> Path:
+    """``<grid>/<case>`` for a copy ``<grid>/<folder>/<case>.log`` in a grid's ``logs/`` or
+    next to the folder ``<case>``, such as a resumed grid's ``logs_r/``; else the folder the
+    log is in."""
+    case = log.parent.parent / log.stem
+    if not OWN_LOG.fullmatch(log.name) and (log.parent.name == 'logs' or case.is_dir()):
+        return case
+    return log.parent
 
 
 def status_code(folder: Path) -> int | None:
@@ -224,7 +231,7 @@ def case_row(name: str, logs: list[Path]) -> tuple[dict, list[dict]]:
     if unlogged is not None:
         seconds[UNLOGGED] = round(unlogged, 3)
     total_s = round(sum(seconds.values()), 3)
-    folder = case_folder(logs)
+    folder = case_folder(logs[0])
     sim_yr = simulated_time_yr(folder)
     if sim_yr is None:
         notes.append('no complete row in runtime_helpfile.csv, so no simulated time')
@@ -257,11 +264,12 @@ def case_row(name: str, logs: list[Path]) -> tuple[dict, list[dict]]:
 def summary(rows: list[dict], columns: list[str]) -> list[dict]:
     """Per column, over cases with iterations: how it follows the spread in ``total_s``.
 
-    ``fast_share`` and ``slow_share`` are its share of the summed total in the fastest
-    and the slowest third of the cases; ``corr`` is its Pearson correlation with the
-    total; ``spread_share`` is cov(column, total) / var(total). Since the columns add
-    up to the total, the spread shares add up to 1. Statistics that need two cases
-    with different totals are None. Sorted by spread share, largest first.
+    ``share``, ``fast_share`` and ``slow_share`` are its share of the summed total over
+    all cases, the fastest and the slowest third of the cases; ``corr`` is its Pearson
+    correlation with the total; ``spread_share`` is cov(column, total) / var(total).
+    Since the columns add up to the total, the shares and the spread shares each add up
+    to 1. Statistics that need two cases with different totals are None. Sorted by
+    share, largest first.
     """
     cases = sorted((r for r in rows if r['iters']), key=lambda r: r['total_s'])
     third = max(1, len(cases) // 3)
@@ -275,6 +283,7 @@ def summary(rows: list[dict], columns: list[str]) -> list[dict]:
             {
                 'column': name,
                 'median_s': round(statistics.median(values), 3) if values else None,
+                'share': _share(cases, name),
                 'fast_share': _share(fast, name),
                 'slow_share': _share(slow, name),
                 'corr': _corr(values, totals) if spread else None,
@@ -287,7 +296,7 @@ def summary(rows: list[dict], columns: list[str]) -> list[dict]:
                 ),
             }
         )
-    return sorted(out, key=lambda s: -(s['spread_share'] or 0.0))
+    return sorted(out, key=lambda s: -(s['share'] or 0.0))
 
 
 def _share(cases: list[dict], name: str) -> float | None:
