@@ -19,7 +19,7 @@ is 3.9):
 
 ```bash
 python3.12 -m venv ~/.venvs/proteus-bench
-~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
+~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/FormingWorlds/proteus-bench"
 ```
 
 Split the time of PROTEUS runs you already have by module, from their logs
@@ -40,7 +40,7 @@ Benchmark your PROTEUS checkout: activate its environment, so that its
 The default suite needs the data of its modules; "Running a benchmark" lists them.
 
 Each run writes `bench-runs/<run_id>/record.json`; "Publishing" puts it on the
-[dashboard](https://egpbos.nl/proteus-bench/).
+[dashboard](https://proteus-framework.org/proteus-bench/).
 
 ## Installation
 

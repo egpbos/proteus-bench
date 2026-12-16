@@ -17,7 +17,7 @@ from pathlib import Path
 
 from proteus_bench import publishing, store
 
-STORE_REMOTE = 'https://github.com/egpbos/proteus-bench.git'
+STORE_REMOTE = 'https://github.com/FormingWorlds/proteus-bench.git'
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
