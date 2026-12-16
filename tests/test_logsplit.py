@@ -1,7 +1,8 @@
 """Tests for proteus_bench.logsplit: the time split of finished runs from their logs alone.
 
 Contract clauses: a case is a folder's proteus_NN.log files in order, or another log
-file with PROTEUS lines by its stem (other logs are left out), and the folder's logs
+file with PROTEUS lines by its stem, or by its folder when other copies share the stem
+(other logs are left out), and the folder's logs
 win over a copy of the same name; a log reached twice is read once; two folders or
 copies of one case without folder logs are an error. Each PROTEUS header starts a segment;
 its clock runs to the stop line, or to the file time for the file's last segment,
@@ -115,6 +116,20 @@ def test_find_cases_takes_a_file_argument_as_one_case(tmp_path):
     """A log file given directly is a case named by its stem, whatever its name."""
     log = write(tmp_path / 'run.log', RUN)
     assert logsplit.find_cases([log]) == {'run': [log]}
+
+
+def test_find_cases_names_copies_of_one_stem_by_their_folders(tmp_path):
+    """A stdout.log in each run folder gives each run's case, with its status, not a clash;
+    a smoke run's stdout.log next to its own proteus_00.log is left out."""
+    logs = {}
+    for name in ('run_a', 'run_b'):
+        logs[name] = [write(tmp_path / name / 'stdout.log', RUN)]
+    write(tmp_path / 'run_a' / 'status', ['10\n'])
+    logs['smoke'] = [write(tmp_path / 'smoke' / 'proteus_00.log', RUN)]
+    write(tmp_path / 'smoke' / 'stdout.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == logs
+    row, _ = logsplit.case_row('run_a', logs['run_a'])
+    assert row['status'] == 10
 
 
 def test_find_cases_refuses_two_folders_of_one_name(tmp_path):
@@ -250,8 +265,11 @@ def test_status_code_of_a_folder_and_of_a_grid_copy(tmp_path):
     copy = write(tmp_path / 'logs' / 'case_2.log', RUN)
     write(tmp_path / 'case_2' / 'status', ['25\n'])
     lone = write(tmp_path / 'logs' / 'case_3.log', RUN)
-    folders = [logsplit.case_folder([p]) for p in (own, copy, lone)]
-    assert folders == [tmp_path / 'case_1', tmp_path / 'case_2', tmp_path / 'case_3']
+    names = ('case_1', 'case_2', 'case_3')
+    folders = [
+        logsplit.case_folder([p], n) for p, n in zip((own, copy, lone), names, strict=True)
+    ]
+    assert folders == [tmp_path / n for n in names]
     assert [logsplit.status_code(f) for f in folders] == [11, 25, None]
 
 

@@ -130,7 +130,8 @@ proteus-bench timing output/my_grid --out timing-my_grid
 
 A path is a log file, a run's output folder (its `proteus_NN.log` files, one per
 start, so a resumed run counts once) or a grid folder (every case folder, or the
-`logs/<case>.log` copies of cases whose folders hold no log). Keep the files'
+`logs/<case>.log` copies of cases whose folders hold no log). Copies that share a
+name, such as a `stdout.log` in each run folder, are named by their folders. Keep the files'
 modification times when you copy them (`rsync -a`, `tar`): a killed run's clock
 ends at its log's modification time. `--out` must be new or empty and gets:
 
