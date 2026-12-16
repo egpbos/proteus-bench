@@ -62,12 +62,15 @@ def test_check_checkout_refuses_relative_and_foreign(tmp_path):
 
 
 @pytest.mark.parametrize('command', ['publish', 'lineage-check'])
-def test_store_defaults_to_the_formingworlds_results_branch(command):
+def test_store_defaults_to_the_formingworlds_results_branch(command, monkeypatch):
     """Without --remote and --branch, the store is the results branch of the FormingWorlds
-    repository, and its dashboard is dispatched there."""
+    repository, and its dashboard is dispatched there (here the command printed without gh)."""
+    monkeypatch.setattr(publishing.shutil, 'which', lambda _: None)
     args = cli.build_parser().parse_args([command, 'run'])
     assert (args.remote, args.branch) == (
         'https://github.com/FormingWorlds/proteus-bench.git',
         'results',
     )
-    assert publishing.github_repo(args.remote) == 'FormingWorlds/proteus-bench'
+    assert publishing.trigger_dashboard(args.remote).endswith(
+        'gh workflow run pages.yml -R FormingWorlds/proteus-bench'
+    )
