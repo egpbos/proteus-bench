@@ -49,6 +49,7 @@ proteus-bench run --machine-label my-laptop --timeout 21600  # kill the run afte
 
 The machine label names the machine in run ids and on the dashboard; it is
 required outside GitHub Actions.
+On Habrok, run it as a Slurm job: see [docs/habrok.md](docs/habrok.md).
 
 The run measures the PROTEUS checkout that the `proteus` command on PATH
 imports, in that command's environment; to measure another checkout, activate
