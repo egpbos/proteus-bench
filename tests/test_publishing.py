@@ -3,7 +3,8 @@
 Contract clauses: only github.com remotes map to owner/name, look-alike hosts
 and trailing text do not; a non-GitHub remote is reported without looking for
 gh; ``check_checkout`` accepts a missing path or an empty directory, and
-refuses relative paths and existing directories without the store marker.
+refuses relative paths and existing directories without the store marker;
+publish and lineage-check default to the results branch of FormingWorlds/proteus-bench.
 The git-driven behaviour is in test_publishing_git.py.
 """
 
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from proteus_bench import publishing
+from proteus_bench import cli, publishing
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -58,3 +59,15 @@ def test_check_checkout_refuses_relative_and_foreign(tmp_path):
     with pytest.raises(publishing.PublishError, match='is not a proteus-bench store checkout'):
         publishing.check_checkout(used)
     assert (used / 'notes.txt').read_text() == 'keep me\n'
+
+
+@pytest.mark.parametrize('command', ['publish', 'lineage-check'])
+def test_store_defaults_to_the_formingworlds_results_branch(command):
+    """Without --remote and --branch, the store is the results branch of the FormingWorlds
+    repository, and its dashboard is dispatched there."""
+    args = cli.build_parser().parse_args([command, 'run'])
+    assert (args.remote, args.branch) == (
+        'https://github.com/FormingWorlds/proteus-bench.git',
+        'results',
+    )
+    assert publishing.github_repo(args.remote) == 'FormingWorlds/proteus-bench'
