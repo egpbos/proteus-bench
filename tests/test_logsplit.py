@@ -129,6 +129,21 @@ def test_find_cases_names_a_run_folder_copy_by_its_folder(tmp_path):
     assert row['status'] == 10
 
 
+def test_find_cases_drops_copies_of_a_case_with_its_own_logs(tmp_path):
+    """Copies in other folders named after a run with its own logs are dropped, not a clash."""
+    own = write(tmp_path / 'run_a' / 'proteus_00.log', RUN)
+    write(tmp_path / 'archive1' / 'run_a' / 'stdout.log', RUN)
+    write(tmp_path / 'archive2' / 'run_a' / 'terminal.log', RUN)
+    assert logsplit.find_cases([tmp_path]) == {'run_a': [own]}
+
+
+def test_a_run_folder_named_logs_keeps_its_own_metadata(tmp_path):
+    """proteus_NN.log in a run folder named logs reads that folder's status, not a sibling's."""
+    own = write(tmp_path / 'logs' / 'proteus_00.log', RUN)
+    write(tmp_path / 'logs' / 'status', ['10\n'])
+    assert logsplit.case_row('logs', [own])[0]['status'] == 10
+
+
 def test_find_cases_refuses_two_folders_of_one_name(tmp_path):
     """Two grids with a case of the same name cannot both be read in one call."""
     write(tmp_path / 'a' / 'case_000001' / 'proteus_00.log', RUN)

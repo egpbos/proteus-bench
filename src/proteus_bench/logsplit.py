@@ -62,8 +62,10 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
         _add(cases, folder.name, logs)
     copies: dict[str, list[Path]] = {}
     for file in files:
-        if file.parent not in own and file.stem not in cases and _holds_proteus_lines(file):
-            _add(copies, case_folder(file).name, [file])
+        name = case_folder(file).name
+        dropped = file.parent in own or {file.stem, name} & cases.keys()
+        if not dropped and _holds_proteus_lines(file):
+            _add(copies, name, [file])
     return dict(sorted((copies | cases).items()))
 
 
@@ -178,7 +180,9 @@ def _notes(i: int, segment: dict) -> list[str]:
 
 def case_folder(log: Path) -> Path:
     """``<grid>/<case>`` for a grid's ``logs/<case>.log``, else the folder the log is in."""
-    return log.parent.parent / log.stem if log.parent.name == 'logs' else log.parent
+    if log.parent.name == 'logs' and not OWN_LOG.fullmatch(log.name):
+        return log.parent.parent / log.stem
+    return log.parent
 
 
 def status_code(folder: Path) -> int | None:
