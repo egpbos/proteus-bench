@@ -5,17 +5,17 @@ the interactive node. They start from a PROTEUS install made with the
 [PROTEUS Habrok guide](https://proteus-framework.org/PROTEUS/How-to/habrok_cluster_guide),
 with conda or with pixi.
 
-1. On the interactive node, create the proteus-bench environment with the Python of the
-   PROTEUS environment (the system `python3` is too old):
+1. On the interactive node, load the PROTEUS environment and create the proteus-bench
+   environment with its Python (the system `python3` is too old):
 
     ```bash
-    conda activate proteus
+    conda activate proteus  # pixi: cd ~/PROTEUS && source .proteus-env.sh && eval "$(~/.pixi/bin/pixi shell-hook)"
     python -m venv ~/.venvs/proteus-bench
     ~/.venvs/proteus-bench/bin/pip install -U "pip>=26.2.2" "certifi>=2026.10.19"
     ~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
     ```
 
-2. Still there, in the PROTEUS folder, fetch the data of the default suite. The run is
+2. In the same shell, in the PROTEUS folder, fetch the data of the default suite. The run is
    offline, so missing data fails it:
 
     ```bash
@@ -46,12 +46,13 @@ with conda or with pixi.
     ~/.venvs/proteus-bench/bin/proteus-bench publish /scratch/$USER/bench-runs/<run_id>
     ```
 
-    This pushes to the store repository over HTTPS, so git on Habrok needs your GitHub
-    login, for example through `gh auth login` and `gh auth setup-git`.
+    This pushes to the store repository over HTTPS, so you need write access to it, and
+    git on Habrok needs your GitHub login, for example through `gh auth login` and
+    `gh auth setup-git`.
 
 If the default suite stops with "SOCRATES is out of date" or AGNI fails to precompile,
 AGNI was built against another SOCRATES (`RAD_DIR` is kept in its Julia cache). Rebuild
-it in the PROTEUS folder with `bash tools/get_agni.sh 0`, with the environment of step 3
+it in the PROTEUS folder with `bash tools/get_agni.sh 0`, with the environment of step 1
 loaded.
 
 All runs use the machine label `habrok`. The record names the CPU model of the node, and
