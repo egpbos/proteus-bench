@@ -11,25 +11,45 @@ site: Jinja2 pages styled by the PROTEUS design tokens, with Plotly charts that
 follow the reader's light or dark preference. Design discussion:
 [FormingWorlds/PROTEUS#916](https://github.com/FormingWorlds/PROTEUS/issues/916).
 
+## Quick start
+
+Install proteus-bench in an environment of its own. It needs Python 3.11 or
+newer, so use such a Python's command (here `python3.12`; the `python3` of macOS
+is 3.9):
+
+```bash
+python3.12 -m venv ~/.venvs/proteus-bench
+~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
+```
+
+Split the time of PROTEUS runs you already have by module, from their logs
+(the runs need `PROTEUS_TIMING=1`; see "Time split from logs"):
+
+```bash
+~/.venvs/proteus-bench/bin/proteus-bench timing output/my_run --out timing-my_run
+```
+
+Benchmark your PROTEUS checkout: activate its environment, so that its
+`proteus` command is on PATH, and run
+
+```bash
+~/.venvs/proteus-bench/bin/proteus-bench run --suite dummy --machine-label my-laptop  # seconds: checks the setup
+~/.venvs/proteus-bench/bin/proteus-bench run --machine-label my-laptop                # the default suite, about 10 min
+```
+
+The default suite needs the data of its modules; "Running a benchmark" lists them.
+
+Each run writes `bench-runs/<run_id>/record.json`; "Publishing" puts it on the
+[dashboard](https://egpbos.nl/proteus-bench/).
+
 ## Installation
 
-proteus-bench is installed twice, for two kinds of use:
-
-- Runs happen inside the PROTEUS environment. With that environment active,
-  install the bare package; its only dependency is the small `tomli-w`, so it
-  changes almost nothing else there:
-
-  ```bash
-  pip install "proteus-bench @ git+https://github.com/egpbos/proteus-bench"
-  ```
-
-- Everything else (analysis, reports, publishing, validation) runs from an
-  environment of its own, usually with all three extras:
-
-  ```bash
-  python -m venv ~/.venvs/proteus-bench
-  ~/.venvs/proteus-bench/bin/pip install "proteus-bench[analysis,publish,report] @ git+https://github.com/egpbos/proteus-bench"
-  ```
+One environment of its own, as in the quick start, is enough: `run` finds
+PROTEUS through the `proteus` command on PATH and reads that environment from
+outside. The sections below write `proteus-bench` for
+`~/.venvs/proteus-bench/bin/proteus-bench`. The bare package, without extras,
+also works inside the PROTEUS environment (its only dependency is the small
+`tomli-w`), as the Benchmark workflow does it.
 
 `analysis` (asv's step detector) is needed by `analyse` and the dashboard
 build; `report` (Jinja2, Plotly and proteus-plotly, the PROTEUS Plotly theme) by
