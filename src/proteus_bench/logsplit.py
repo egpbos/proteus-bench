@@ -39,9 +39,9 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
 
     A log reached twice is read once. Another log than ``proteus_NN.log`` is a copy, named
     by its ``case_folder``. A copy is used only when it holds a PROTEUS header or timing
-    line, so other modules' logs are left out, and only when no folder of its case name,
-    nor a folder next to its own folder with its file name, holds own logs. Raises ValueError when two folders, or two copies of a case
-    without folder logs, give one case name.
+    line, so other modules' logs are left out, and only when no folder of its case name
+    holds own logs. Raises ValueError when two folders, or two copies of a case without
+    folder logs, give one case name.
     """
     found = [
         Path(os.path.abspath(f))
@@ -63,7 +63,7 @@ def find_cases(paths: list[Path]) -> dict[str, list[Path]]:
     copies: dict[str, list[Path]] = {}
     for file in files:
         name = case_folder(file).name
-        dropped = file.parent in own or name in cases or file.parent.parent / file.stem in own
+        dropped = file.parent in own or name in cases
         if not dropped and _holds_proteus_lines(file):
             _add(copies, name, [file])
     return dict(sorted((copies | cases).items()))
@@ -179,9 +179,12 @@ def _notes(i: int, segment: dict) -> list[str]:
 
 
 def case_folder(log: Path) -> Path:
-    """``<grid>/<case>`` for a grid's ``logs/<case>.log``, else the folder the log is in."""
-    if log.parent.name == 'logs' and not OWN_LOG.fullmatch(log.name):
-        return log.parent.parent / log.stem
+    """``<grid>/<case>`` for a copy ``<grid>/<folder>/<case>.log`` in a grid's ``logs/`` or
+    next to the folder ``<case>``, such as a resumed grid's ``logs_r/``; else the folder the
+    log is in."""
+    case = log.parent.parent / log.stem
+    if not OWN_LOG.fullmatch(log.name) and (log.parent.name == 'logs' or case.is_dir()):
+        return case
     return log.parent
 
 

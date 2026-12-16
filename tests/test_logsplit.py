@@ -1,9 +1,9 @@
 """Tests for proteus_bench.logsplit: the time split of finished runs from their logs alone.
 
-Contract clauses: a case is a folder's proteus_NN.log files in order, or another log
-file with PROTEUS lines, named by its stem in a grid's logs/ folder and else by its
-folder (other logs are left out), and the folder's logs
-win over a copy of the same name; a log reached twice is read once; two folders or
+Contract clauses: a case is a folder's proteus_NN.log files in order, also in a run
+folder named logs, or another log file with PROTEUS lines, named by its stem in a grid's
+logs/ folder or next to a folder of its stem, and else by its folder (other logs are left
+out); the folder's logs win over a copy of the same name; a log reached twice is read once; two folders or
 copies of one case without folder logs are an error. Each PROTEUS header starts a segment;
 its clock runs to the stop line, or to the file time for the file's last segment,
 and a segment ended by the next header has no clock. Spans are the [INIT_TIMING]
@@ -142,6 +142,17 @@ def test_find_cases_keeps_a_copy_whose_file_name_is_another_case(tmp_path):
     own = write(tmp_path / 'grid' / 'stdout' / 'proteus_00.log', RUN)
     copy = write(tmp_path / 'runs' / 'run_b' / 'stdout.log', RUN)
     assert logsplit.find_cases([tmp_path]) == {'run_b': [copy], 'stdout': [own]}
+
+
+def test_find_cases_names_a_resumed_slice_copy_by_the_case_folder_next_to_it(tmp_path):
+    """A logs_r/<case>.log next to a case folder without own logs is that case, so with the
+    logs/ copy of the same case it is a clash, not a second case named logs_r."""
+    write(tmp_path / 'case_000002' / 'status', ['10\n'])
+    first = write(tmp_path / 'logs' / 'case_000002.log', RUN)
+    second = write(tmp_path / 'logs_r' / 'case_000002.log', RUN)
+    assert logsplit.find_cases([second]) == {'case_000002': [second]}
+    with pytest.raises(ValueError, match="case 'case_000002' found twice"):
+        logsplit.find_cases([first, second])
 
 
 def test_a_run_folder_named_logs_keeps_its_own_metadata(tmp_path):
