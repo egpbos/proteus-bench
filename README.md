@@ -146,9 +146,13 @@ ends at its log's modification time. `--out` must be new or empty and gets:
   shutdown and, for a killed run, the iteration it was in. A note says when a
   number is incomplete.
 - `spans.csv`: per case and span the seconds, the number of calls and the longest call.
-- `summary.csv`: per span its spread share, cov(span, total) / var(total), which adds
-  up to 1 over the spans; its correlation with the total; its share of the total in
-  the fastest and the slowest third of the cases; and its median.
+- `summary.csv`: per span, largest first, its share of the time summed over the
+  cases; its spread share, cov(span, total) / var(total); its correlation with the
+  total; its share of the total in the fastest and the slowest third of the cases;
+  and its median. Both kinds of share add up to 1 over the spans. The spread share
+  says which span makes some cases take longer than others; for runs stopped by one
+  clock cap, whose totals hardly differ, it means nothing, and the share says where
+  the time goes.
 
 The log cannot separate compilation from solving within one call: a recompilation
 after a structure update counts in that iteration's `loop.interior`.

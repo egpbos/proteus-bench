@@ -266,11 +266,12 @@ def case_row(name: str, logs: list[Path]) -> tuple[dict, list[dict]]:
 def summary(rows: list[dict], columns: list[str]) -> list[dict]:
     """Per column, over cases with iterations: how it follows the spread in ``total_s``.
 
-    ``fast_share`` and ``slow_share`` are its share of the summed total in the fastest
-    and the slowest third of the cases; ``corr`` is its Pearson correlation with the
-    total; ``spread_share`` is cov(column, total) / var(total). Since the columns add
-    up to the total, the spread shares add up to 1. Statistics that need two cases
-    with different totals are None. Sorted by spread share, largest first.
+    ``share``, ``fast_share`` and ``slow_share`` are its share of the summed total over
+    all cases, the fastest and the slowest third of the cases; ``corr`` is its Pearson
+    correlation with the total; ``spread_share`` is cov(column, total) / var(total).
+    Since the columns add up to the total, the shares and the spread shares each add up
+    to 1. Statistics that need two cases with different totals are None. Sorted by
+    share, largest first.
     """
     cases = sorted((r for r in rows if r['iters']), key=lambda r: r['total_s'])
     third = max(1, len(cases) // 3)
@@ -284,6 +285,7 @@ def summary(rows: list[dict], columns: list[str]) -> list[dict]:
             {
                 'column': name,
                 'median_s': round(statistics.median(values), 3) if values else None,
+                'share': _share(cases, name),
                 'fast_share': _share(fast, name),
                 'slow_share': _share(slow, name),
                 'corr': _corr(values, totals) if spread else None,
@@ -296,7 +298,7 @@ def summary(rows: list[dict], columns: list[str]) -> list[dict]:
                 ),
             }
         )
-    return sorted(out, key=lambda s: -(s['spread_share'] or 0.0))
+    return sorted(out, key=lambda s: -(s['share'] or 0.0))
 
 
 def _share(cases: list[dict], name: str) -> float | None:
